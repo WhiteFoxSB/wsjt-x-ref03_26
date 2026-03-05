@@ -1,25 +1,26 @@
-subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
-     bshmsg,btrain,pcoeffs,bswl,datadir,line)
+subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,mygrid,hiscall,   &
+     bshmsg,bcontest,btrain,pcoeffs,bswl,datadir,line)
 
 ! Real-time decoder for MSK144.  
 ! Analysis block size = NZ = 7168 samples, t_block = 0.597333 s 
 ! Called from hspec() at half-block increments, about 0.3 s
 
-  use packjt77
-
   parameter (NZ=7168)                !Block size
   parameter (NSPM=864)               !Number of samples per message frame
   parameter (NFFT1=8192)             !FFT size for making analytic signal
   parameter (NPATTERNS=4)            !Number of frame averaging patterns to try
+  parameter (NRECENT=10)             !Number of recent calls to remember
   parameter (NSHMEM=50)              !Number of recent SWL messages to remember
 
   character*4 decsym                 !"&" for mskspd or "^" for long averages
-  character*37 msgreceived           !Decoded message
-  character*37 msglast,msglastswl    !Used for dupechecking
-  character*(*) line                  !Formatted line with UTC dB T Freq Msg
-  character*(*) mycall,hiscall
-  character*37 recent_shmsgs(NSHMEM)
-  character*(*) datadir
+  character*22 msgreceived           !Decoded message
+  character*22 msglast,msglastswl   !Used for dupechecking
+  character*80 line                  !Formatted line with UTC dB T Freq Msg
+  character*12 mycall,hiscall
+  character*6 mygrid
+  character*12 recent_calls(NRECENT)
+  character*22 recent_shmsgs(NSHMEM)
+  character*512 datadir
 
   complex cdat(NFFT1)                !Analytic signal
   complex c(NSPM)                    !Coherently averaged complex data
@@ -29,7 +30,7 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
   integer iavmask(8)
   integer iavpatterns(8,NPATTERNS)
   integer npkloc(10)
-  integer nhasharray(MAXRECENT,MAXRECENT)
+  integer nhasharray(NRECENT,NRECENT)
   integer nsnrlast,nsnrlastswl
 
   real d(NFFT1)
@@ -38,7 +39,7 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
   real xmc(NPATTERNS)
   real*8 pcoeffs(5)
 
-  logical*1 bshmsg,btrain,bswl
+  logical*1 bshmsg,bcontest,btrain,bswl
   logical*1 first
   logical*1 bshdecode
   logical*1 seenb4
@@ -53,49 +54,39 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
        1,1,1,1,1,1,1,0/
   data xmc/2.0,4.5,2.5,3.5/     !Used to set time at center of averaging mask
   save first,tsec0,nutc00,pnoise,cdat,msglast,msglastswl,     &
-       nsnrlast,nsnrlastswl,nhasharray,recent_shmsgs
-!       nsnrlast,nsnrlastswl,nhasharray,recent_shmsgs,mycall13
+       nsnrlast,nsnrlastswl,recent_calls,nhasharray,recent_shmsgs
 
   if(first) then
      tsec0=tsec
      nutc00=nutc0
      pnoise=-1.0
-     do i=1,MAXRECENT
-       recent_calls(i)(1:13)=' '
+     do i=1,nrecent
+       recent_calls(i)(1:12)=' '
      enddo
      do i=1,nshmem
-       recent_shmsgs(i)(1:37)=' '
+       recent_shmsgs(i)(1:22)=' '
      enddo
-     msglast='                                     '
-     msglastswl='                                     '
+     msglast='                      '
+     msglastswl='                      '
      nsnrlast=-99
      nsnrlastswl=-99
-!     mycall13=mycall//' '
-!     dxcall13=hiscall//' '
-     mycall13=' '
-     dxcall13=' '
-     mycall13(1:12)=mycall(1:12)
-     dxcall13(1:12)=hiscall(1:12)
      first=.false.
   endif
 
   fc=nrxfreq
 
-! Reset if mycall or dxcall changes
-  if(mycall13(1:12).ne.mycall(1:12) .or. dxcall13(1:12).ne.hiscall(1:12)) first=.true.
-
 ! Dupe checking setup 
   if(nutc00.ne.nutc0 .or. tsec.lt.tsec0) then ! reset dupe checker
-    msglast='                                     '
-    msglastswl='                                     '
+    msglast='                      '
+    msglastswl='                      '
     nsnrlast=-99
     nsnrlastswl=-99
     nutc00=nutc0
   endif
   
   tframe=float(NSPM)/12000.0 
-  line(1:1)=char(0)
-  msgreceived='                                     '
+  line=char(0)
+  msgreceived='                      '
   max_iterations=10
   niterations=0
   d(1:NZ)=id2
@@ -125,12 +116,10 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
 ! 3 frames along with 2- and 3-frame averages. 
   np=8*NSPM
   call msk144spd(cdat,np,ntol,ndecodesuccess,msgreceived,fc,fest,tdec,navg,ct, &
-                 softbits)
-  bshdecode=.false.
+                 softbits,recent_calls,nrecent)
   if(ndecodesuccess.eq.0 .and. (bshmsg.or.bswl)) then
-     call msk40spd(cdat,np,ntol,mycall,hiscall,bswl,nhasharray,      &
-              ndecodesuccess,msgreceived,fc,fest,tdec,navg)
-     if(ndecodesuccess .ge.1) bshdecode=.true.
+     call msk40spd(cdat,np,ntol,mycall(1:6),hiscall(1:6),bswl,nhasharray,      &
+              recent_calls,nrecent,ndecodesuccess,msgreceived,fc,fest,tdec,navg)
   endif
   if( ndecodesuccess .ge. 1 ) then
     tdec=tsec+tdec
@@ -161,7 +150,8 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
            if(is.eq.2) ic0=max(1,ic0-1)
            if(is.eq.3) ic0=min(NSPM,ic0+1)
            ct=cshift(c,ic0-1)
-           call msk144decodeframe(ct,softbits,msgreceived,ndecodesuccess)
+           call msk144decodeframe(ct,softbits,msgreceived,ndecodesuccess,      &
+                                  recent_calls,nrecent)
            if(ndecodesuccess .gt. 0) then
               tdec=tsec+xmc(iavg)*tframe
               goto 900
@@ -192,6 +182,9 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
   endif
   nsnr=nint(snr0)
 
+  bshdecode=.false.
+  if( msgreceived(1:1) .eq. '<' ) bshdecode=.true.
+
   if(.not. bshdecode) then
     call msk144signalquality(ct,snr0,fest,tdec,softbits,msgreceived,hiscall,   &
                           btrain,datadir,ncorrected,eyeopening,pcoeffs)
@@ -199,7 +192,7 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
 
   decsym=' &  '
   if( btrain ) decsym=' ^  '
-  if( bshdecode ) then
+  if( msgreceived(1:1).eq.'<') then
     ncorrected=0
     eyeopening=0.0
   endif
@@ -214,10 +207,12 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
      msglast=msgreceived
      nsnrlast=nsnr
      if(.not. bshdecode) then
-        call update_msk40_hasharray(nhasharray)
+        call update_hasharray(recent_calls,nrecent,nhasharray)
+        if(bcontest) call fix_contest_msg(mygrid,msgreceived)
      endif
-     write(line,1021) nutc0,nsnr,tdec,nint(fest),decsym,msgreceived,char(0)
-1021 format(i6.6,i4,f5.1,i5,a4,a37,a1)
+     write(line,1020) nutc0,nsnr,tdec,nint(fest),decsym,msgreceived,           &
+          navg,ncorrected,eyeopening,char(0)
+1020 format(i6.6,i4,f5.1,i5,a4,a22,i2,i3,f5.1,a1)
   elseif(bswl .and. ndecodesuccess.ge.2) then 
     seenb4=.false.
     do i=1,nshmem
@@ -232,7 +227,8 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
     if(bflag) then
       msglastswl=msgreceived
       nsnrlastswl=nsnr
-      write(line,1021) nutc0,nsnr,tdec,nint(fest),decsym,msgreceived,char(0)
+      write(line,1020) nutc0,nsnr,tdec,nint(fest),decsym,msgreceived,    &
+          navg,ncorrected,eyeopening,char(0)
     endif
   endif
 999 tsec0=tsec
@@ -241,8 +237,8 @@ subroutine mskrtd(id2,nutc0,tsec,ntol,nrxfreq,ndepth,mycall,hiscall,      &
 end subroutine mskrtd
 
 subroutine update_recent_shmsgs(message,msgs,nsize)
-  character*37 msgs(nsize)
-  character*37 message
+  character*22 msgs(nsize)
+  character*22 message
   logical*1 seen
 
   seen=.false.

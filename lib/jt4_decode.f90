@@ -111,6 +111,12 @@ contains
     character(len=12), intent(in) :: mycall,hiscall
     character(len=6), intent(in) :: hisgrid
     real, intent(in) :: dat(npts) !Raw data
+
+    real ccfblue(-5:540)                             !CCF in time
+    real ccfred(-224:224)                            !CCF in frequency
+    real ps0(450)
+
+!    real z(458,65)
     logical first,prtavg
     character decoded*22,special*5
     character*22 avemsg,deepmsg,deepave,blank,deepmsg0,deepave1
@@ -122,6 +128,8 @@ contains
        nsave=0
        first=.false.
        blank='                      '
+       ccfblue=0.
+       ccfred=0.
 ! Silence compiler warnings
        if(dttol.eq.-99.0 .and. emedelay.eq.-99.0 .and. nagain) stop
     endif
@@ -149,14 +157,16 @@ contains
 
 ! Attempt to synchronize: look for sync pattern, get DF and DT.
     call timer('sync4   ',0)
-    call sync4(dat,npts,ntol,nfqso,4,mode4,minw+1,dtx,dfx,    &
-         snrx,snrsync,flip,width)
+    mousedf=nint(nfqso + 1.5*4.375*mode4 - 1270.46)
+    call sync4(dat,npts,ntol,1,MouseDF,4,mode4,minw+1,dtx,dfx,    &
+         snrx,snrsync,ccfblue,ccfred,flip,width,ps0)
     sync=snrsync
     dtxz=dtx-0.8
-    nfreqz=nint(dfx)
+    nfreqz=dfx + 1270.46 - 1.5*4.375*mode4
     call timer('sync4   ',1)
 
-    nsnr=-26
+    snrx=db(sync) - 26.
+    nsnr=nint(snrx)
     if(sync.lt.syncmin) then
        if (associated (this%decode_callback)) then
           call this%decode_callback(nsnr,dtxz,nfreqz,.false.,csync,      &
@@ -166,7 +176,6 @@ contains
     endif
 
 ! We have achieved sync
-    nsnr=nint(snrsync - 22.9)
     decoded=blank
     deepmsg=blank
     special='     '
@@ -194,7 +203,7 @@ contains
              call this%decode_callback(nsnr,dtx,nfreq,.true.,csync,      &
                   .false.,decoded,99.,ich,.false.,0)
           end if
-!###          nsave=0
+          nsave=0
           go to 990
 
        else                                                  !Fano failed
@@ -299,7 +308,6 @@ contains
        nfsave=0
        dtdiff=0.2
        first=.false.
-       nsave=1        ! ### Should this be here? ###
     endif
 
     do i=1,64
@@ -312,7 +320,7 @@ contains
     dtsave(nsave)=dtxx
     nfsave(nsave)=nfreq
     flipsave(nsave)=flip
-    ppsave(1:207,1:7,nsave)=rsymbol(1:207,1:7)
+    ppsave(1:207,1:7,nsave)=rsymbol(1:207,1:7)  
 
 10  sym=0.
     syncsum=0.

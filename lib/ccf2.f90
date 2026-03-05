@@ -1,7 +1,6 @@
 subroutine ccf2(ss,nz,nflip,ccfbest,xlagpk)
 
-!  parameter (LAGMIN=-86,LAGMAX=258)
-  parameter (LAGMIN=-112,LAGMAX=258)  ! Look for DT from -3.6s to +5.0s
+  parameter (LAGMIN=-86,LAGMAX=258)
   real ss(nz)
   real ccf(-LAGMAX:LAGMAX)
   integer npr(126)

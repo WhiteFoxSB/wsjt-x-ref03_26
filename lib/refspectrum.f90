@@ -40,7 +40,7 @@ subroutine refspectrum(id2,bclear,brefspec,buseref,fname)
   if(brefspec) then
      x(0:NH-1)=0.001*id2(1:NH)
      x(NH:NFFT-1)=0.0
-     call four2a(cx,NFFT,1,-1,0)                 !r2c FFT
+     call four2a(x,NFFT,1,-1,0)                 !r2c FFT
 
      do i=1,NH
         s(i)=s(i) + real(cx(i))**2 + aimag(cx(i))**2
@@ -124,28 +124,29 @@ subroutine refspectrum(id2,bclear,brefspec,buseref,fname)
   if(buseref) then
      if(blastuse.neqv.buseref) then !just enabled so read filter
         fil=1.0
-        open(16,file=fname,status='old',err=999)
-        read(16,1003,err=20,end=999) ndummy,ndummy,nterms,a
+        open(16,file=fname,status='old',err=110)
+        read(16,1003,err=20,end=100) ndummy,ndummy,nterms,a
         goto 30
 20      rewind(16)              !allow for old style refspec.dat with no header
 30      do i=1,NH
-           read(16,1005,err=999,end=999) freq,s(i),ref(i),fil(i),filter(i)
+           read(16,1005,err=100,end=100) freq,s(i),ref(i),fil(i),filter(i)
         enddo
 ! Make the filter causal for overlap and add.
         cx(0)=0.0
         cx(1:NH)=fil(1:NH)/NFFT
-        call four2a(cx,NFFT,1,1,-1)
+        call four2a(x,NFFT,1,1,-1)
         x=cshift(x,-400)
         x(800:NH)=0.0
         call four2a(cx,NFFT,1,-1,0)
         cfil=cx
-        close(16)
+100     close(16)
+110     continue
      endif
 ! Use overlap and add method to apply causal reference filter.
      x(0:NH-1)=id2(1:NH)
      x(NH:NFFT-1)=0.0
      x=x/NFFT
-     call four2a(cx,NFFT,1,-1,0)
+     call four2a(x,NFFT,1,-1,0)
      cx=cfil*cx
      call four2a(cx,NFFT,1,1,-1)
      x(0:NH-1)=x(0:NH-1)+xs    
@@ -153,6 +154,6 @@ subroutine refspectrum(id2,bclear,brefspec,buseref,fname)
      id2(1:NH)=nint(x(0:NH-1))
   endif
   blastuse=buseref
-
-999 return
+  
+  return
 end subroutine refspectrum

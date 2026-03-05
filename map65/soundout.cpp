@@ -1,204 +1,200 @@
 #include "soundout.h"
 
-#ifdef Q_OS_WIN32
-#include <windows.h>
+#include <QDateTime>
+#include <QAudioDeviceInfo>
+#include <QAudioOutput>
+#include <QSysInfo>
+#include <qmath.h>
+#include <QDebug>
+
+#include "moc_soundout.cpp"
+
+#if defined (WIN32)
+# define MS_BUFFERED 1000u
+#else
+# define MS_BUFFERED 2000u
 #endif
 
-#define FRAMES_PER_BUFFER 256
-
-#include <portaudio.h>
-
-extern float gran();                  //Noise generator (for tests only)
-
-extern short int iwave[2*60*11025];   //Wave file for Tx audio
-extern int nwave;
-extern bool btxok;
-extern bool bTune;
-extern bool bIQxt;
-extern int iqAmp;
-extern int iqPhase;
-extern int txPower;
-extern double outputLatency;
-
-typedef struct   //Parameters sent to or received from callback function
+bool SoundOutput::audioError () const
 {
-  int nTRperiod;
-} paUserData;
+  bool result (true);
 
-//--------------------------------------------------------------- d2aCallback
-extern "C" int d2aCallback(const void * /*inputBuffer*/, void *outputBuffer,
-                           unsigned long framesToProcess,
-                           const PaStreamCallbackTimeInfo* /*timeInfo*/,
-                           PaStreamCallbackFlags /*statusFlags*/,
-                           void *userData )
-{
-  paUserData *udata=(paUserData*)userData;
-  short *wptr = (short*)outputBuffer;
-  unsigned int i;
-  static int n;
-  static int ic=0;
-  static bool btxok0=false;
-  static bool bTune0=false;
-  static int nStart=0;
-  static double phi=0.;
-  double tsec,tstart,dphi;
-  int nsec;
-  int nTRperiod=udata->nTRperiod;
+  Q_ASSERT_X (m_stream, "SoundOutput", "programming error");
+  if (m_stream) {
+    switch (m_stream->error ())
+      {
+      case QAudio::OpenError:
+        Q_EMIT error (tr ("An error opening the audio output device has occurred."));
+        break;
 
-  // Get System time
-  qint64 ms = QDateTime::currentMSecsSinceEpoch() % 86400000;
-  tsec = 0.001*ms;
-  nsec = ms/1000;
-  qreal dPhase=iqPhase/5729.57795131;
-  qreal amp=1.0 + 0.0001*iqAmp;
-  qreal xAmp=txPower*295.00*qSqrt(2.0 - amp*amp);
-  qreal yAmp=txPower*295.00*amp;
-  static int nsec0=0;
+      case QAudio::IOError:
+        Q_EMIT error (tr ("An error occurred during write to the audio output device."));
+        break;
 
-  if(bTune) {
-    ic=0;
-    dphi=6.28318530718*1270.46/11025.0;
-  }
-  if(bTune0 and !bTune) btxok=false;
-  bTune0=bTune;
+      case QAudio::UnderrunError:
+        Q_EMIT error (tr ("Audio data not being fed to the audio output device fast enough."));
+        break;
 
-  if(nsec!=nsec0) {
-//    qDebug() << txPower << iqAmp << iqPhase << amp << xAmp << yAmp << dPhase << bTune;
-//    qDebug() << "A" << nsec%60 << bTune << btxok;
-//    ic=0;
-    nsec0=nsec;
-  }
+      case QAudio::FatalError:
+        Q_EMIT error (tr ("Non-recoverable error, audio output device not usable at this time."));
+        break;
 
-  if(btxok and !btxok0) {       //Start (or re-start) a transmission
-    n=nsec/nTRperiod;
-    tstart=tsec - n*nTRperiod - 1.0;
-
-    if(tstart<1.0) {
-      ic=0;                      //Start of Tx cycle, set starting index to 0
-      nStart=n;
-    } else {
-      if(n != nStart) { //Late start in new Tx cycle: compute starting index
-        ic=(int)(tstart*11025.0);
-        ic=2*ic;
-        nStart=n;
+      case QAudio::NoError:
+        result = false;
+        break;
       }
-    }
   }
-  btxok0=btxok;
+  return result;
+}
 
-  if(btxok) {
-    for(i=0 ; i<framesToProcess; i++ )  {
-        short int i2a=iwave[ic++];
-        short int i2b=iwave[ic++];
-      if(ic > nwave) {i2a=0; i2b=0;}
-//      i2 = 500.0*(i2/32767.0 + 5.0*gran());      //Add noise (tests only!)
-//    if(bIQxt) {
-      if(1) {
-        if(bTune) {
-          phi += dphi;
-        } else {
-          phi=qAtan2(qreal(i2b),qreal(i2a));
+void SoundOutput::setFormat (QAudioDeviceInfo const& device, unsigned channels, unsigned msBuffered)
+{
+  Q_ASSERT (0 < channels && channels < 3);
+
+  m_msBuffered = msBuffered;
+
+  QAudioFormat format (device.preferredFormat ());
+//  qDebug () << "Preferred audio output format:" << format;
+  format.setChannelCount (channels);
+  format.setCodec ("audio/pcm");
+  format.setSampleRate (48000);
+  format.setSampleType (QAudioFormat::SignedInt);
+  format.setSampleSize (16);
+  format.setByteOrder (QAudioFormat::Endian (QSysInfo::ByteOrder));
+  if (!format.isValid ())
+    {
+      Q_EMIT error (tr ("Requested output audio format is not valid."));
+    }
+  if (!device.isFormatSupported (format))
+    {
+      Q_EMIT error (tr ("Requested output audio format is not supported on device."));
+    }
+//  qDebug () << "Selected audio output format:" << format;
+
+  m_stream.reset (new QAudioOutput (device, format));
+  audioError ();
+  m_stream->setVolume (m_volume);
+  m_stream->setNotifyInterval(100);
+
+  connect (m_stream.data(), &QAudioOutput::stateChanged, this, &SoundOutput::handleStateChanged);
+
+  //      qDebug() << "A" << m_volume << m_stream->notifyInterval();
+}
+
+void SoundOutput::restart (QIODevice * source)
+{
+  Q_ASSERT (m_stream);
+
+  //
+  // This buffer size is critical since for proper sound streaming. If
+  // it is too short; high activity levels on the machine can starve
+  // the audio buffer. On the other hand the Windows implementation
+  // seems to take the length of the buffer in time to stop the audio
+  // stream even if reset() is used.
+  //
+  // 2 seconds seems a reasonable compromise except for Windows
+  // where things are probably broken.
+  //
+  // we have to set this before every start on the stream because the
+  // Windows implementation seems to forget the buffer size after a
+  // stop.
+  m_stream->setBufferSize (m_stream->format().bytesForDuration((m_msBuffered ? m_msBuffered : MS_BUFFERED) * 1000));
+  //  qDebug() << "B" << m_stream->bufferSize() <<
+  //  m_stream->periodSize() << m_stream->notifyInterval();
+
+  m_stream->start (source);
+}
+
+void SoundOutput::suspend ()
+{
+  if (m_stream && QAudio::ActiveState == m_stream->state ())
+    {
+      m_stream->suspend ();
+      audioError ();
+    }
+}
+
+void SoundOutput::resume ()
+{
+  if (m_stream && QAudio::SuspendedState == m_stream->state ())
+    {
+      m_stream->resume ();
+      audioError ();
+    }
+}
+
+void SoundOutput::reset ()
+{
+  if (m_stream)
+    {
+      m_stream->reset ();
+      audioError ();
+    }
+}
+
+void SoundOutput::stop ()
+{
+  if (m_stream)
+    {
+      m_stream->stop ();
+      audioError ();
+    }
+}
+
+qreal SoundOutput::attenuation () const
+{
+  return -(20. * qLn (m_volume) / qLn (10.));
+}
+
+void SoundOutput::setAttenuation (qreal a)
+{
+  Q_ASSERT (0. <= a && a <= 999.);
+  m_volume = qPow(10.0, -a/20.0);
+  //  qDebug () << "SoundOut: attn = " << a << ", vol = " << m_volume;
+  if (m_stream)
+    {
+      m_stream->setVolume (m_volume);
+    }
+}
+
+void SoundOutput::resetAttenuation ()
+{
+  m_volume = 1.;
+  if (m_stream)
+    {
+      m_stream->setVolume (m_volume);
+    }
+}
+
+void SoundOutput::handleStateChanged (QAudio::State newState)
+{
+  // qDebug () << "SoundOutput::handleStateChanged: newState:" << newState;
+
+  switch (newState)
+    {
+    case QAudio::IdleState:
+      Q_EMIT status (tr ("Idle"));
+      break;
+
+    case QAudio::ActiveState:
+      Q_EMIT status (tr ("Sending"));
+      break;
+
+    case QAudio::SuspendedState:
+      Q_EMIT status (tr ("Suspended"));
+      break;
+
+    case QAudio::StoppedState:
+      if (audioError ())
+        {
+          Q_EMIT status (tr ("Error"));
         }
-        i2a=xAmp*qCos(phi);
-        i2b=yAmp*qSin(phi + dPhase);
-//        qDebug() << xAmp << yAmp << phi << i2a << i2b;
-      }
-//      i2a=0.01*txPower*i2a;
-//      i2b=0.01*txPower*i2b;
-      *wptr++ = i2b;                     //left
-      *wptr++ = i2a;                     //right
+      else
+        {
+          Q_EMIT status (tr ("Stopped"));
+        }
+      break;
     }
-  } else {
-    for(i=0 ; i<framesToProcess; i++ )  {
-      *wptr++ = 0;
-      *wptr++ = 0;
-      ic++; ic++;
-    }
-  }
-  if(ic > nwave) {
-    btxok=0;
-    ic=0;
-  }
-  return 0;
-}
-
-namespace
-{
-  struct COMWrapper
-  {
-    explicit COMWrapper ()
-    {
-#ifdef Q_OS_WIN32
-      // required because Qt only does this for GUI thread
-      CoInitializeEx (nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-#endif
-    }
-    ~COMWrapper ()
-    {
-#ifdef Q_OS_WIN32
-      CoUninitialize ();
-#endif
-    }
-  };
-}
-
-void SoundOutThread::run()
-{
-  COMWrapper c;
-
-  PaError paerr;
-  PaStreamParameters outParam;
-  PaStream *outStream;
-  paUserData udata;
-  quitExecution = false;
-
-  auto device_info = Pa_GetDeviceInfo (m_nDevOut);
-
-  outParam.device=m_nDevOut;                 //Output device number
-  outParam.channelCount=2;                   //Number of analog channels
-  outParam.sampleFormat=paInt16;             //Send short ints to PortAudio
-  outParam.suggestedLatency=device_info->defaultLowOutputLatency;
-  outParam.hostApiSpecificStreamInfo=NULL;
-
-  udata.nTRperiod=m_TRperiod;
-  paerr=Pa_IsFormatSupported(NULL,&outParam,11025.0);
-  if(paerr<0) {
-    qDebug() << "PortAudio says requested output format not supported.";
-    qDebug() << paerr;
-    return;
-  }
-  paerr=Pa_OpenStream(&outStream,           //Output stream
-        NULL,                               //No input parameters
-        &outParam,                          //Output parameters
-        11025.0,                            //Sample rate
-        FRAMES_PER_BUFFER,                  //Frames per buffer
-        paClipOff,                          //No clipping
-        d2aCallback,                        //output callbeck routine
-        &udata);                            //userdata
-
-  paerr=Pa_StartStream(outStream);
-  if(paerr<0) {
-    qDebug() << "Failed to start audio output stream.";
-    return;
-  }
-  const PaStreamInfo* p=Pa_GetStreamInfo(outStream);
-  outputLatency = p->outputLatency;
-  bool qe = quitExecution;
-
-//---------------------------------------------- Soundcard output loop
-  while (!qe) {
-    qe = quitExecution;
-    if (qe) break;
-    msleep(100);
-  }
-  Pa_StopStream(outStream);
-  Pa_CloseStream(outStream);
-}
-
-void SoundOutThread::setOutputDevice(int n)      //setOutputDevice()
-{
-  if (isRunning()) return;
-  this->m_nDevOut=n;
 }
 
 void SoundOutThread::setPeriod(int n)

@@ -1,6 +1,6 @@
 subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
-     naggressive,ndepth,ntol,mycall,hiscall,hisgrid,nQSOProgress,    &
-     ljt65apon,bVHF,sync2,a,dt,nft,nspecial,qual,nhist,nsmo,decoded)
+     naggressive,ndepth,ntol,mycall,hiscall,hisgrid,nexp_decode,     &
+     bVHF,sync2,a,dt,nft,nspecial,qual,nhist,nsmo,decoded)
 
 ! Apply AFC corrections to a candidate JT65 signal, then decode it.
 
@@ -15,7 +15,7 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
   complex c5a(512)
   real s2(66,126)
   real a(5)
-  logical bVHF,first,ljt65apon
+  logical bVHF,first
   character decoded*22,decoded_best*22
   character mycall*12,hiscall*12,hisgrid*6
   character*27 cr
@@ -41,14 +41,16 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
   if(nflip.eq.0) go to 900
 
 ! Find best DF, drift, curvature, and DT.  Start by downsampling to 344.53125 Hz
+  call timer('fil6521 ',0)
   call fil6521(cx,n5,c5x,n6)
+  call timer('fil6521 ',1)
 
   fsample=1378.125/4.
 
   call timer('afc65b  ',0)
-! Best fit for DF, drift, and dt. fsample = 344.53125 S/s
+! Best fit for DF, drift, banana-coefficient, and dt. fsample = 344.53125 S/s
   dtbest=dt
-  call afc65b(c5x,n6,fsample,nflip,mode65,a,ccfbest,dtbest)
+  call afc65b(c5x,n6,fsample,nflip,a,ccfbest,dtbest)
   call timer('afc65b  ',1)
   dtbest=dtbest+0.003628 !Remove decimation filter and coh. integrator delay
   dt=dtbest              !Return new, improved estimate of dt
@@ -58,8 +60,10 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
 ! Apply AFC corrections to the time-domain signal
 ! Now we are back to using the 1378.125 Hz sample rate, enough to 
 ! accommodate the full JT65C bandwidth.
-  a(3)=0
+  a(3)=0 
+  call timer('twkfreq ',0)
   call twkfreq65(cx,n5,a)
+  call timer('twkfreq ',1)
 
 ! Compute spectrum for each symbol.
   nsym=126
@@ -67,6 +71,7 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
   df=1378.125/nfft
   j=int(dtbest*1378.125)
 
+  call timer('sh_ffts ',0)
   c5a=cmplx(0.0,0.0)
   do k=1,nsym
      do i=1,nfft
@@ -84,16 +89,16 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
         s1(jj,k)=real(c5a(i))**2 + aimag(c5a(i))**2
      enddo
   enddo
+  call timer('sh_ffts ',1)
 
   call timer('dec65b  ',0)
   qualbest=0.
-  nftbest=0
   qual0=-1.e30
   minsmo=0
   maxsmo=0
   if(mode65.ge.2 .and. mode65.ne.101) then
-     minsmo=nint(width/df)-1
-     maxsmo=2*nint(width/df)
+     minsmo=nint(width/df)
+     maxsmo=2*minsmo
   endif
   nn=0
   do ismo=minsmo,maxsmo
@@ -117,10 +122,11 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
         endif
         s2(i,1:126)=s1(jj,1:126)
      enddo
+
      nadd=ismo  !### ??? ###
      call decode65b(s2,nflip,nadd,mode65,ntrials,naggressive,ndepth,        &
-          mycall,hiscall,hisgrid,nQSOProgress,ljt65apon,nqd,nft,qual,       &
-          nhist,decoded)
+          mycall,hiscall,hisgrid,nexp_decode,nqd,nft,qual,nhist,decoded)
+
      if(nft.eq.1) then
         nsmo=ismo
         param(9)=nsmo
@@ -132,20 +138,18 @@ subroutine decode65a(dd,npts,newdat,nqd,f0,nflip,mode65,ntrials,     &
            qualbest=qual
            nnbest=nn
            nsmobest=ismo
-           nftbest=nft
         endif
      endif
      if(qual.lt.qual0) exit
      qual0=qual
   enddo
 
-  if(nftbest.eq.2) then
+  if(nft.eq.2) then
      decoded=decoded_best
      qual=qualbest
      nsmo=nsmobest
      param(9)=nsmo
      nn=nnbest
-     nft=nftbest
   endif
 
   call timer('dec65b  ',1)

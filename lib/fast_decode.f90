@@ -1,4 +1,4 @@
-subroutine fast_decode(id2,narg,trperiod,line,mycall_12,   &
+subroutine fast_decode(id2,narg,ntrperiod,line,mycall_12,   &
      hiscall_12)
 
   parameter (NMAX=30*12000)
@@ -6,9 +6,9 @@ subroutine fast_decode(id2,narg,trperiod,line,mycall_12,   &
   integer*2 id2a(NMAX)
   integer*2 id2b(NMAX)
   integer narg(0:14)
-  double precision trperiod
   real dat(30*12000)
   complex cdat(262145),cdat2(262145)
+  real psavg(450)
   logical pick,first
   character*6 cfile6
   character*80 line(100)
@@ -41,7 +41,7 @@ subroutine fast_decode(id2,narg,trperiod,line,mycall_12,   &
   nhashcalls=narg(12)
 
   line(1:100)(1:1)=char(0)
-  if(t0.gt.trperiod) go to 900
+  if(t0.gt.float(ntrperiod)) go to 900
   if(t0.gt.t1) go to 900
 
   if(nmode.eq.102) then
@@ -53,7 +53,7 @@ subroutine fast_decode(id2,narg,trperiod,line,mycall_12,   &
      cdat2=cdat
      ndat=ndat0
      call wav11(id2,ndat,dat)
-     nzz=11025*int(trperiod)    !beware if fractional T/R period ever used here
+     nzz=11025*ntrperiod
      if(ndat.lt.nzz) dat(ndat+1:nzz)=0.0
      ndat=min(ndat,30*11025)
      call ana932(dat,ndat,cdat,npts)          !Make downsampled analytic signal
@@ -85,6 +85,13 @@ subroutine fast_decode(id2,narg,trperiod,line,mycall_12,   &
   endif
   jz=ib-ia+1
   line(1:100)(1:1)=char(0)
+  if(npick.eq.2) then
+     call iscat(cdat2(ia),jz,3,40,t2,pick,cfile6,minsync,ntol,NFreeze,    &
+          MouseDF,mousebutton,mode4,nafc,ndebug,psavg,nmax,nlines,line)
+  else
+     call iscat(cdat(ia),jz,3,40,t2,pick,cfile6,minsync,ntol,NFreeze,     &
+          MouseDF,mousebutton,mode4,nafc,ndebug,psavg,maxlines,nlines,line)
+  endif
 
 900 return
 end subroutine fast_decode

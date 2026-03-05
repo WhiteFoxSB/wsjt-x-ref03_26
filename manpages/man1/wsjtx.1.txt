@@ -75,7 +75,7 @@ applications settings dialog.
 
 ~/.local/share/WSJT-X[ - RIGNAME]/save/samples/::
 
-Sample .WAV files supplied with the application are found in this
+Sample .WAV files suppied with the application are found in this
 directory, they may be played back in the application and are referred
 to in the user guide tutorial sections.
 
@@ -106,7 +106,7 @@ Joe Taylor, K1JT.
 
 == COPYING
 
-*wsjtx* is Copyright (C) 2001 - 2025 by Joseph H. Taylor, Jr., K1JT,
+*wsjtx* is Copyright (C) 2001 - 2015 by Joseph H. Taylor, Jr., K1JT,
 with contributions from additional authors.  WSJT-X is Open Source
 software, licensed under the GNU General Public License (GPLv3).
 

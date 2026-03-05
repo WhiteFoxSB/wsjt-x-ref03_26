@@ -1,82 +1,52 @@
-#ifndef SOUNDIN_H
-#define SOUNDIN_H
+// -*- Mode: C++ -*-
+#ifndef SOUNDIN_H__
+#define SOUNDIN_H__
 
-#include <QtCore>
-#include <QtNetwork/QUdpSocket>
-#include <QDebug>
-#include <valarray>
+#include <QObject>
+#include <QString>
+#include <QDateTime>
+#include <QScopedPointer>
+#include <QPointer>
+#include <QAudioInput>
 
-// Thread gets audio data from soundcard and signals when a buffer of
-// specified size is available.
-class SoundInThread : public QThread
+#include "AudioDevice.hpp"
+
+class QAudioDeviceInfo;
+class QAudioInput;
+
+// Gets audio data from sound sample source and passes it to a sink device
+class SoundInput
+  : public QObject
 {
-  Q_OBJECT
-  bool quitExecution;           // if true, thread exits gracefully
-  double m_rate;                // sample rate
-  unsigned bufSize;             // user's buffer size
-
-protected:
-  virtual void run();
+  Q_OBJECT;
 
 public:
-  bool m_dataSinkBusy;
-
-  SoundInThread():
-    quitExecution(false),
-    m_rate(0),
-    bufSize(0),
-    m_dataSinkBusy(false)
+  SoundInput (QObject * parent = nullptr)
+    : QObject {parent}
+    , m_sink {nullptr}
   {
   }
 
-  void setSwapIQ(bool b);
-  void setScale(qint32 n);
-  void setPort(qint32 n);
-  void setInputDevice(qint32 n);
-  void setRate(double rate);
-  void setBufSize(unsigned bufSize);
-  void setNetwork(bool b);
-  void setMonitoring(bool b);
-  void setFadd(double x);
-  void setNrx(int n);
-  void setForceCenterFreqBool(bool b);
-  void setForceCenterFreqMHz(double d);
-  void setPeriod(int n);
-  int  nrx();
-  int  mhsym();
+  ~SoundInput ();
 
-signals:
-  void bufferAvailable(std::valarray<qint16> samples, double rate);
-  void readyForFFT(int k);
-  void error(const QString& message);
-  void status(const QString& message);
+  // sink must exist from the start call until the next start call or
+  // stop call
+  Q_SLOT void start(QAudioDeviceInfo const&, int framesPerBuffer, AudioDevice * sink, unsigned downSampleFactor, AudioDevice::Channel = AudioDevice::Mono);
+  Q_SLOT void suspend ();
+  Q_SLOT void resume ();
+  Q_SLOT void stop ();
 
-public slots:
-  void quit();
+  Q_SIGNAL void error (QString message) const;
+  Q_SIGNAL void status (QString message) const;
 
 private:
-  void inputUDP();
+  // used internally
+  Q_SLOT void handleStateChanged (QAudio::State) const;
 
-  double m_fAdd;
-  bool   m_net;
-  bool   m_monitoring;
-  bool   m_bForceCenterFreq;
-  bool   m_IQswap;
-  double m_dForceCenterFreq;
-  qint32 m_nrx;
-  qint32 m_hsym;
-  qint32 m_nDevIn;
-  qint32 m_udpPort;
-  qint32 m_TRperiod;
-  qint32 m_TRperiod0;
-  qint32 m_dB;
+  bool audioError () const;
 
-  QUdpSocket *udpSocket;
+  QScopedPointer<QAudioInput> m_stream;
+  QPointer<AudioDevice> m_sink;
 };
 
-extern "C" {
-  void recvpkt_(int* nsam, quint16* iblk, qint8* nrx, int* k, double s1[],
-                double s2[], double s3[]);
-}
-
-#endif // SOUNDIN_H
+#endif

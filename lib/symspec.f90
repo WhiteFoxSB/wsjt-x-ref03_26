@@ -1,12 +1,13 @@
-subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
-     nminw,pxdb,s,df3,ihsym,npts8,pxdbmax,npct)
+subroutine symspec(shared_data,k,ntrperiod,nsps,ingain,nminw,pxdb,s,   &
+     df3,ihsym,npts8,pxdbmax)
 
 ! Input:
-!  k              pointer to the most recent new data
-!  TRperiod       T/R sequence length, seconds
-!  nsps           samples per symbol, at 12000 Hz
-!  bLowSidelobes  true to use windowed FFTs
-!  ndiskdat       0/1 to indicate if data from disk
+!  k         pointer to the most recent new data
+!  ntrperiod T/R sequence length, minutes
+!  nsps      samples per symbol, at 12000 Hz
+!  ndiskdat  0/1 to indicate if data from disk
+!  nb        0/1 status of noise blanker (off/on)
+!  nbslider  NB setting, 0-100
 
 ! Output:
 !  pxdb      raw power (0-90 dB)
@@ -21,7 +22,6 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   include 'jt9com.f90'
 
   type(dec_data) :: shared_data
-  real*8 TRperiod
   real*4 w3(MAXFFT3)
   real*4 s(NSMAX)
   real*4 ssum(NSMAX)
@@ -29,7 +29,6 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   real*4 tmp(NSMAX)
   complex cx(0:MAXFFT3/2)
   integer nch(7)
-  logical*1 bLowSidelobes
 
   common/spectra/syellow(NSMAX),ref(0:3456),filter(0:3456)
   data k0/99999999/,nfft3z/0/
@@ -37,7 +36,7 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   equivalence (xc,cx)
   save
 
-  if(TRperiod+npct.eq.-999.9) stop             !Silence compiler warning
+  if(ntrperiod.eq.-999) stop                   !Silence compiler warning
   nfft3=16384                                  !df=12000.0/16384 = 0.732422
   jstep=nsps/2                                 !Step size = half-symbol in id2()
   if(k.gt.NMAX) go to 900
@@ -49,13 +48,15 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   if(nfft3.ne.nfft3z) then
 ! Compute new window
      pi=4.0*atan(1.0)
-     w3=0
-     call nuttal_window(w3,nfft3)
+     width=0.25*nsps
+     do i=1,nfft3
+        z=(i-nfft3/2)/width
+        w3(i)=exp(-z*z)
+     enddo
      nfft3z=nfft3
   endif
 
   if(k.lt.k0) then                             !Start a new data block
-     k0=0
      ja=0
      ssum=0.
      ihsym=0
@@ -64,9 +65,7 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   gain=10.0**(0.1*ingain)
   sq=0.
   pxmax=0.;
-
   do i=k0+1,k
-     if(k0.eq.0 .and. i.le.10) cycle
      x1=shared_data%id2(i)
      if (abs(x1).gt.pxmax) pxmax = abs(x1);
      sq=sq + x1*x1
@@ -87,10 +86,10 @@ subroutine symspec(shared_data,k,TRperiod,nsps,ingain,bLowSidelobes,    &
   enddo
   ihsym=ihsym+1
 
-  if(bLowSidelobes) xc(0:nfft3-1)=w3(1:nfft3)*xc(0:nfft3-1)    !Apply window 
-  call four2a(xc,nfft3,1,-1,0)        !Real-to-complex FFT
+  xc(0:nfft3-1)=w3(1:nfft3)*xc(0:nfft3-1)    !Apply window w3
+  call four2a(xc,nfft3,1,-1,0)               !Real-to-complex FFT
 
-  df3=12000.0/nfft3                   !JT9: 0.732 Hz = 0.42 * tone spacing
+  df3=12000.0/nfft3                   !JT9-1: 0.732 Hz = 0.42 * tone spacing
   iz=min(NSMAX,nint(5000.0/df3))
   fac=(1.0/nfft3)**2
   do i=1,iz

@@ -2,55 +2,41 @@
 #include <exception>
 #include <stdexcept>
 #include <string>
-#include <iterator>
-#include <algorithm>
-#include <ios>
-#include <locale>
+
+#include <locale.h>
 #include <fftw3.h>
 
-#include <QSharedMemory>
-#include <QProcessEnvironment>
-#include <QTemporaryFile>
 #include <QDateTime>
-#include <QLocale>
-#include <QTranslator>
+#include <QApplication>
 #include <QRegularExpression>
 #include <QObject>
 #include <QSettings>
+#include <QLibraryInfo>
 #include <QSysInfo>
 #include <QDir>
-#include <QDirIterator>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QLockFile>
+#include <QStack>
 #include <QSplashScreen>
+
+#if QT_VERSION >= 0x050200
 #include <QCommandLineParser>
 #include <QCommandLineOption>
-#include <QSqlDatabase>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QVariant>
-#include <QByteArray>
-#include <QBitArray>
-#include <QMetaType>
+#endif
 
-#include "ExceptionCatchingApplication.hpp"
-#include "Logger.hpp"
 #include "revision_utils.hpp"
 #include "MetaDataRegistry.hpp"
-#include "qt_helpers.hpp"
-#include "L10nLoader.hpp"
 #include "SettingsGroup.hpp"
-//#include "TraceFile.hpp"
-#include "WSJTXLogging.hpp"
+#include "TraceFile.hpp"
 #include "MultiSettings.hpp"
-#include "widgets/mainwindow.h"
+#include "mainwindow.h"
 #include "commons.h"
 #include "lib/init_random_seed.h"
 #include "Radio.hpp"
-#include "models/FrequencyList.hpp"
-#include "widgets/SplashScreen.hpp"
-#include "widgets/MessageBox.hpp"       // last to avoid nasty MS macro definitions
+#include "FrequencyList.hpp"
+#include "SplashScreen.hpp"
+#include "MessageBox.hpp"       // last to avoid nasty MS macro definitions
 
 extern "C" {
   // Fortran procedures we need
@@ -59,7 +45,6 @@ extern "C" {
 
 namespace
 {
-#if QT_VERSION < QT_VERSION_CHECK (5, 15, 0)
   struct RNGSetup
   {
     RNGSetup ()
@@ -69,41 +54,39 @@ namespace
       qsrand (seed);            // this is good for rand() as well
     }
   } seeding;
-#endif
 
-  void safe_stream_QVariant (boost::log::record_ostream& os, QVariant const& v)
+  class MessageTimestamper
   {
-    switch (static_cast<QMetaType::Type> (v.type ()))
-      {
-      case QMetaType::QByteArray:
-        os << "0x"
-#if QT_VERSION >= QT_VERSION_CHECK (5, 9, 0)
-           << v.toByteArray ().toHex (':').toStdString ()
-#else
-           << v.toByteArray ().toHex ().toStdString ()
-#endif
-          ;
-        break;
+  public:
+    MessageTimestamper ()
+    {
+      prior_handlers_.push (qInstallMessageHandler (message_handler));
+    }
+    ~MessageTimestamper ()
+    {
+      if (prior_handlers_.size ()) qInstallMessageHandler (prior_handlers_.pop ());
+    }
 
-      case QMetaType::QBitArray:
+  private:
+    static void message_handler (QtMsgType type, QMessageLogContext const& context, QString const& msg)
+    {
+      QtMessageHandler handler {prior_handlers_.top ()};
+      if (handler)
         {
-          auto const& bits = v.toBitArray ();
-          os << "0b";
-          for (int i = 0; i < bits.size (); ++ i)
-            {
-              os << (bits[i] ? '1' : '0');
-            }
+          handler (type, context,
+                   QDateTime::currentDateTimeUtc ().toString ("yy-MM-ddTHH:mm:ss.zzzZ: ") + msg);
         }
-        break;
-
-      default:
-        os << v.toString ();
-      }
-  }
+    }
+    static QStack<QtMessageHandler> prior_handlers_;
+  };
+  QStack<QtMessageHandler> MessageTimestamper::prior_handlers_;
 }
 
 int main(int argc, char *argv[])
 {
+  // Add timestamps to all debug messages
+  MessageTimestamper message_timestamper;
+
   init_random_seed ();
 
   // make the Qt type magic happen
@@ -113,72 +96,55 @@ int main(int argc, char *argv[])
   // Multiple instances communicate with jt9 via this
   QSharedMemory mem_jt9;
 
-  auto const env = QProcessEnvironment::systemEnvironment ();
-
-  ExceptionCatchingApplication a(argc, argv);
+  QApplication a(argc, argv);
   try
     {
-      // LOG_INfO ("+++++++++++++++++++++++++++ Resources ++++++++++++++++++++++++++++");
-      // {
-      //   QDirIterator resources_iter {":/", QDirIterator::Subdirectories};
-      //   while (resources_iter.hasNext ())
-      //     {
-      //       LOG_INFO (resources_iter.next ());
-      //     }
-      // }
-      // LOG_INFO ("--------------------------- Resources ----------------------------");
-
-      QLocale locale;              // get the current system locale
-
-      // reset the C+ & C global locales to the classic C locale
-      std::locale::global (std::locale::classic ());
+      setlocale (LC_NUMERIC, "C"); // ensure number forms are in
+                                   // consistent format, do this after
+                                   // instantiating QApplication so
+                                   // that GUI has correct l18n
 
       // Override programs executable basename as application name.
       a.setApplicationName ("WSJT-X");
       a.setApplicationVersion (version ());
 
+#if QT_VERSION >= 0x050200
       QCommandLineParser parser;
-      parser.setApplicationDescription ("\n" PROJECT_DESCRIPTION);
+      parser.setApplicationDescription ("\n" PROJECT_SUMMARY_DESCRIPTION);
       auto help_option = parser.addHelpOption ();
       auto version_option = parser.addVersionOption ();
 
       // support for multiple instances running from a single installation
       QCommandLineOption rig_option (QStringList {} << "r" << "rig-name"
-                                     , "Where <rig-name> is for multi-instance support."
-                                     , "rig-name");
+                                     , a.translate ("main", "Where <rig-name> is for multi-instance support.")
+                                     , a.translate ("main", "rig-name"));
       parser.addOption (rig_option);
 
       // support for start up configuration
       QCommandLineOption cfg_option (QStringList {} << "c" << "config"
-                                     , "Where <configuration> is an existing one."
-                                     , "configuration");
+                                     , a.translate ("main", "Where <configuration> is an existing one.")
+                                     , a.translate ("main", "configuration"));
       parser.addOption (cfg_option);
 
-      // support for UI language override (useful on Windows)
-      QCommandLineOption lang_option (QStringList {} << "l" << "language"
-                                     , "Where <language> is <lang-code>[-<country-code>]."
-                                     , "language");
-      parser.addOption (lang_option);
-
       QCommandLineOption test_option (QStringList {} << "test-mode"
-                                      , "Writable files in test location.  Use with caution, for testing only.");
+                                      , a.translate ("main", "Writable files in test location.  Use with caution, for testing only."));
       parser.addOption (test_option);
 
       if (!parser.parse (a.arguments ()))
         {
-          MessageBox::critical_message (nullptr, "Command line error", parser.errorText ());
+          MessageBox::critical_message (nullptr, a.translate ("main", "Command line error"), parser.errorText ());
           return -1;
         }
       else
         {
           if (parser.isSet (help_option))
             {
-              MessageBox::information_message (nullptr, "Command line help", parser.helpText ());
+              MessageBox::information_message (nullptr, a.translate ("main", "Command line help"), parser.helpText ());
               return 0;
             }
           else if (parser.isSet (version_option))
             {
-              MessageBox::information_message (nullptr, "Application version", a.applicationVersion ());
+              MessageBox::information_message (nullptr, a.translate ("main", "Application version"), a.applicationVersion ());
               return 0;
             }
         }
@@ -194,7 +160,7 @@ int main(int argc, char *argv[])
             {
               if (temp_name.contains (QRegularExpression {R"([\\/,])"}))
                 {
-                  std::cerr << "Invalid rig name - \\ & / not allowed" << std::endl;
+                  std::cerr << QObject::tr ("Invalid rig name - \\ & / not allowed").toLocal8Bit ().data () << std::endl;
                   parser.showHelp (-1);
                 }
                 
@@ -209,9 +175,7 @@ int main(int argc, char *argv[])
           multiple = true;
         }
 
-      // now we have the application name we can open the logging and settings
-      WSJTXLogging lg;
-      LOG_INFO (program_title (revision ()) << " - Program startup");
+      // now we have the application name we can open the settings
       MultiSettings multi_settings {parser.value (cfg_option)};
 
       // find the temporary files path
@@ -221,13 +185,14 @@ int main(int argc, char *argv[])
       // disallow multiple instances with same instance key
       QLockFile instance_lock {temp_dir.absoluteFilePath (a.applicationName () + ".lock")};
       instance_lock.setStaleLockTime (0);
-      while (!instance_lock.tryLock ())
+      bool lock_ok {false};
+      while (!(lock_ok = instance_lock.tryLock ()))
         {
           if (QLockFile::LockFailedError == instance_lock.error ())
             {
               auto button = MessageBox::query_message (nullptr
-                                                       , "Another instance may be running"
-                                                       , "try to remove stale lock file?"
+                                                       , a.translate ("main", "Another instance may be running")
+                                                       , a.translate ("main", "try to remove stale lock file?")
                                                        , QString {}
                                                        , MessageBox::Yes | MessageBox::Retry | MessageBox::No
                                                        , MessageBox::Yes);
@@ -244,18 +209,18 @@ int main(int argc, char *argv[])
                   throw std::runtime_error {"Multiple instances must have unique rig names"};
                 }
             }
-          else
-            {
-              throw std::runtime_error {"Failed to access lock file"};
-            }
         }
+#endif
 
-      // load UI translations
-      L10nLoader l10n {&a, locale, parser.value (lang_option)};
+#if WSJT_QDEBUG_TO_FILE
+      // Open a trace file
+      TraceFile trace_file {temp_dir.absoluteFilePath (a.applicationName () + "_trace.log")};
+      qDebug () << program_title (revision ()) + " - Program startup";
+#endif
 
       // Create a unique writeable temporary directory in a suitable location
       bool temp_ok {false};
-      QString unique_directory {ExceptionCatchingApplication::applicationName ()};
+      QString unique_directory {QApplication::applicationName ()};
       do
         {
           if (!temp_dir.mkpath (unique_directory)
@@ -299,118 +264,45 @@ int main(int argc, char *argv[])
           }
       }
 
-      // create writeable data directory if not already there
-      auto writeable_data_dir = QDir {QStandardPaths::writableLocation (QStandardPaths::DataLocation)};
-      if (!writeable_data_dir.mkpath ("."))
-        {
-          MessageBox::critical_message (nullptr, a.translate ("main", "Failed to create data directory"),
-                                        a.translate ("main", "path: \"%1\"").arg (writeable_data_dir.absolutePath ()));
-          throw std::runtime_error {"Failed to create data directory"};
-        }
-
-      // set up SQLite database
-      if (!QSqlDatabase::drivers ().contains ("QSQLITE"))
-        {
-          throw std::runtime_error {"Failed to find SQLite Qt driver"};
-        }
-      auto db = QSqlDatabase::addDatabase ("QSQLITE");
-      db.setDatabaseName (writeable_data_dir.absoluteFilePath ("db.sqlite"));
-      if (!db.open ())
-        {
-          throw std::runtime_error {("Database Error: " + db.lastError ().text ()).toStdString ()};
-        }
-
-      // better performance traded for a risk of d/b corruption
-      // on system crash or application crash
-      // db.exec ("PRAGMA synchronous=OFF"); // system crash risk
-      // db.exec ("PRAGMA journal_mode=MEMORY"); // application crash risk
-      db.exec ("PRAGMA locking_mode=EXCLUSIVE");
-
       int result;
-      auto const& original_style_sheet = a.styleSheet ();
       do
         {
-          // dump settings
-          auto sys_lg = sys::get ();
-          if (auto rec = sys_lg.open_record
-              (
-               boost::log::keywords::severity = boost::log::trivial::trace)
-              )
+#if WSJT_QDEBUG_TO_FILE
+          // announce to trace file and dump settings
+          qDebug () << "++++++++++++++++++++++++++++ Settings ++++++++++++++++++++++++++++";
+          for (auto const& key: multi_settings.settings ()->allKeys ())
             {
-              boost::log::record_ostream strm (rec);
-              strm << "++++++++++++++++++++++++++++ Settings ++++++++++++++++++++++++++++\n";
-              for (auto const& key: multi_settings.settings ()->allKeys ())
+              auto const& value = multi_settings.settings ()->value (key);
+              if (value.canConvert<QVariantList> ())
                 {
-                  if (!key.contains (QRegularExpression {"^MultiSettings/[^/]*/"}))
+                  auto const sequence = value.value<QSequentialIterable> ();
+                  qDebug ().nospace () << key << ": ";
+                  for (auto const& item: sequence)
                     {
-                      auto const& value = multi_settings.settings ()->value (key);
-                      if (value.canConvert<QVariantList> ())
-                        {
-                          auto const sequence = value.value<QSequentialIterable> ();
-                          strm << key << ":\n";
-                          for (auto const& item: sequence)
-                            {
-                              strm << "\t";
-                              safe_stream_QVariant (strm, item);
-                              strm << '\n';
-                            }
-                        }
-                      else
-                        {
-                          strm << key << ": ";
-                          safe_stream_QVariant (strm, value);
-                          strm << '\n';
-                        }
+                      qDebug ().nospace () << '\t' << item;
                     }
                 }
-              strm << "---------------------------- Settings ----------------------------\n";
-              strm.flush ();
-              sys_lg.push_record (boost::move (rec));
+              else
+                {
+                  qDebug ().nospace () << key << ": " << value;
+                }
             }
+          qDebug () << "---------------------------- Settings ----------------------------";
+#endif
 
           // Create and initialize shared memory segment
           // Multiple instances: use rig_name as shared memory key
           mem_jt9.setKey(a.applicationName ());
 
-          // try and shut down any orphaned jt9 process
-          for (int i = 3; i; --i) // three tries to close old jt9
-            {
-              if (mem_jt9.attach ()) // shared memory presence implies
-                                     // orphaned jt9 sub-process
-                {
-                  dec_data_t * dd = reinterpret_cast<dec_data_t *> (mem_jt9.data());
-                  mem_jt9.lock ();
-                  dd->ipc[1] = 999; // tell jt9 to shut down
-                  mem_jt9.unlock ();
-                  mem_jt9.detach (); // start again
-                }
-              else
-                {
-                  break;        // good to go
-                }
-              QThread::sleep (1); // wait for jt9 to end
-            }
-          if (!mem_jt9.attach ())
-            {
-              if (!mem_jt9.create (sizeof (dec_data)))
-              {
-                splash.hide ();
-                MessageBox::critical_message (nullptr, a.translate ("main", "Shared memory error"),
-                                              a.translate ("main", "Unable to create shared memory segment"));
-                throw std::runtime_error {"Shared memory error"};
-              }
-              LOG_INFO ("shmem size: " << mem_jt9.size ());
-            }
-          else
-            {
+          if(!mem_jt9.attach()) {
+            if (!mem_jt9.create(sizeof(struct dec_data))) {
               splash.hide ();
-              MessageBox::critical_message (nullptr, a.translate ("main", "Sub-process error"),
-                                            a.translate ("main", "Failed to close orphaned jt9 process"));
-              throw std::runtime_error {"Sub-process error"};
+              MessageBox::critical_message (nullptr, a.translate ("main", "Shared memory error"),
+                                            a.translate ("main", "Unable to create shared memory segment"));
+              throw std::runtime_error {"Shared memory error"};
             }
-          mem_jt9.lock ();
+          }
           memset(mem_jt9.data(),0,sizeof(struct dec_data)); //Zero all decoding params in shared memory
-          mem_jt9.unlock ();
 
           unsigned downSampleFactor;
           {
@@ -430,14 +322,11 @@ int main(int argc, char *argv[])
           }
 
           // run the application UI
-          MainWindow w(temp_dir, multiple, &multi_settings, &mem_jt9, downSampleFactor, &splash, env);
+          MainWindow w(temp_dir, multiple, &multi_settings, &mem_jt9, downSampleFactor, &splash);
           w.show();
           splash.raise ();
           QObject::connect (&a, SIGNAL (lastWindowClosed()), &a, SLOT (quit()));
           result = a.exec();
-
-          // ensure config switches start with the right style sheet
-          a.setStyleSheet (original_style_sheet);
         }
       while (!result && !multi_settings.exit ());
 
@@ -458,12 +347,12 @@ int main(int argc, char *argv[])
     }
   catch (std::exception const& e)
     {
-      MessageBox::critical_message (nullptr, "Fatal error", e.what ());
+      MessageBox::critical_message (nullptr, a.translate ("main", "Fatal error"), e.what ());
       std::cerr << "Error: " << e.what () << '\n';
     }
   catch (...)
     {
-      MessageBox::critical_message (nullptr, "Unexpected fatal error");
+      MessageBox::critical_message (nullptr, a.translate ("main", "Unexpected fatal error"));
       std::cerr << "Unexpected fatal error\n";
       throw;			// hoping the runtime might tell us more about the exception
     }

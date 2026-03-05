@@ -1,14 +1,41 @@
 #include "plotter.h"
 #include <math.h>
 #include <QDebug>
+#include "commons.h"
+#include "moc_plotter.cpp"
 #include <fstream>
 #include <iostream>
 
 #define MAX_SCREENSIZE 2048
 
-
 CPlotter::CPlotter(QWidget *parent) :                  //CPlotter Constructor
-  QFrame(parent)
+  QFrame {parent},
+  m_set_freq_action {new QAction {tr ("&Set Rx && Tx Offset"), this}},
+  m_bScaleOK {false},
+  m_bReference {false},
+  m_bReference0 {false},
+  m_fSpan {2000.0},
+  m_plotZero {0},
+  m_plotGain {0},
+  m_plot2dGain {0},
+  m_plot2dZero {0},
+  m_nSubMode {0},
+  m_Running {false},
+  m_paintEventBusy {false},
+  m_fftBinWidth {1500.0/2048.0},
+  m_dialFreq {0.},
+  m_sum {},
+  m_dBStepSize {10},
+  m_FreqUnits {1},
+  m_hdivs {HORZ_DIVS},
+  m_line {0},
+  m_fSample {12000},
+  m_nsps {6912},
+  m_Percent2DScreen {30},      //percent of screen used for 2D display
+  m_Percent2DScreen0 {0},
+  m_rxFreq {1020},
+  m_txFreq {0},
+  m_startFreq {0}
 {
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setFocusPolicy(Qt::StrongFocus);
@@ -18,26 +45,18 @@ CPlotter::CPlotter(QWidget *parent) :                  //CPlotter Constructor
   setAttribute(Qt::WA_NoSystemBackground, true);
   setMouseTracking(true);
 
-  m_StartFreq = 100;
-  m_nSpan=65;                    //Units: kHz
-  m_fSpan=(float)m_nSpan;
-  m_hdivs = HORZ_DIVS;
-  m_FreqUnits = 1;
-  m_Running = false;
-  m_paintEventBusy=false;
-  m_WaterfallPixmap = QPixmap(0,0);
-  m_ZoomWaterfallPixmap = QPixmap(0,0);
-  m_2DPixmap = QPixmap(0,0);
-  m_ScalePixmap = QPixmap(0,0);
-  m_ZoomScalePixmap = QPixmap(0,0);
-  m_Size = QSize(0,0);
-  m_fQSO = 125;
-  m_TXkHz = m_fQSO;
-  m_line = 0;
-  m_fSample = 96000;
-  m_paintAllZoom = false;
-  m_TxDF=0;
-  m_bDecodeFinished=false;
+  // contextual pop up menu
+  setContextMenuPolicy (Qt::CustomContextMenu);
+  connect (this, &QWidget::customContextMenuRequested, [this] (QPoint const& pos) {
+      QMenu menu {this};
+      menu.addAction (m_set_freq_action);
+      auto const& connection = connect (m_set_freq_action, &QAction::triggered, [this, pos] () {
+          int newFreq = FreqfromX (pos.x ()) + .5;
+          emit setFreq1 (newFreq, newFreq);
+        });
+      menu.exec (mapToGlobal (pos));
+      disconnect (connection);
+    });
 }
 
 CPlotter::~CPlotter() { }                                      // Destructor
@@ -55,234 +74,267 @@ QSize CPlotter::sizeHint() const
 void CPlotter::resizeEvent(QResizeEvent* )                    //resizeEvent()
 {
   if(!size().isValid()) return;
-  if( m_Size != size() ) {
-    //if changed, resize pixmaps to new screensize
+  if( m_Size != size() or (m_bReference != m_bReference0) or
+      m_Percent2DScreen != m_Percent2DScreen0) {
     m_Size = size();
-    int w = m_Size.width();
-    int h = (m_Size.height()-60)/2;
-    m_WaterfallPixmap = QPixmap(w,h);
-    m_ZoomWaterfallPixmap = QPixmap(w,h);
-    m_2DPixmap = QPixmap(w,h);
-    m_WaterfallPixmap.fill(Qt::black);
-    m_ZoomWaterfallPixmap.fill(Qt::black);
+    m_w = m_Size.width();
+    m_h = m_Size.height();
+    m_h2 = m_Percent2DScreen*m_h/100.0;
+    if(m_h2>m_h-30) m_h2=m_h-30;
+    if(m_bReference) m_h2=m_h-30;
+    if(m_h2<1) m_h2=1;
+    m_h1=m_h-m_h2;
+    m_2DPixmap = QPixmap(m_Size.width(), m_h2);
     m_2DPixmap.fill(Qt::black);
-    memset(m_zwf,0,32768*h);
-    m_ScalePixmap = QPixmap(w,30);
-    m_ZoomScalePixmap = QPixmap(w,30);    //(no change on resize...)
+    m_WaterfallPixmap = QPixmap(m_Size.width(), m_h1);
+    m_OverlayPixmap = QPixmap(m_Size.width(), m_h2);
+    m_OverlayPixmap.fill(Qt::black);
+    m_WaterfallPixmap.fill(Qt::black);
+    m_2DPixmap.fill(Qt::black);
+    m_ScalePixmap = QPixmap(m_w,30);
     m_ScalePixmap.fill(Qt::white);
-    m_ZoomScalePixmap.fill(Qt::yellow);
+    m_Percent2DScreen0 = m_Percent2DScreen;
   }
-  SetCenterFreq(-1);
   DrawOverlay();
 }
 
-void CPlotter::paintEvent(QPaintEvent *)                    // paintEvent()
+void CPlotter::paintEvent(QPaintEvent *)                                // paintEvent()
 {
-  static int x00=-99;
-
   if(m_paintEventBusy) return;
   m_paintEventBusy=true;
   QPainter painter(this);
-  int w = m_Size.width();
-  int h = (m_Size.height()-60)/2;
   painter.drawPixmap(0,0,m_ScalePixmap);
   painter.drawPixmap(0,30,m_WaterfallPixmap);
-  if(m_2Dspec) {
-    painter.drawPixmap(0,h+30,m_ScalePixmap);
-    painter.drawPixmap(0,h+60,m_2DPixmap);
-    m_paintEventBusy=false;
-    return;
-  }
-
-  painter.drawPixmap(0,h+30,m_ZoomScalePixmap);
-  painter.drawPixmap(0,h+60,m_ZoomWaterfallPixmap);
-
-  QRect target(0,h+30,w,30);           // (x,y,width,height)
-  QRect source(0,0,w,30);
-  painter.drawPixmap(target,m_ZoomScalePixmap,source);
-
-  float df=m_fSample/32768.0;
-  int x0=16384 + (0.001*(m_ZoomStartFreq+m_fCal)+m_fQSO-m_nkhz+1.27046) * \
-      1000.0/df + 0.5;
-
-  QPainter painter1(&m_WaterfallPixmap);
-  QPainter painter2(&m_ZoomWaterfallPixmap);
-  for(int i=0; i<w; i++) {                      //Paint the top row
-    painter2.setPen(m_ColorTbl[m_zwf[x0+i]]);
-    painter2.drawPoint(i,0);
-  }
-  if(m_paintAllZoom or (x0 != x00 and x00 != -99)) {
-    // If new fQSO, paint all rows
-    int k=x0;
-    for(int j=1; j<h; j++) {
-      k += 32768;
-      if(x0 != x00 and x00 != -99) {
-        for(int i=0; i<w; i++) {
-          painter2.setPen(m_ColorTbl[m_zwf[i+k]]);
-          painter2.drawPoint(i,j);
-        }
-      }
-      if(j == 13 and x0 == x00) {
-        painter2.setPen(m_ColorTbl[255]);
-        painter2.drawText(5,10,m_sutc);
-      }
-    }
-  } else if(m_line == 13) {
-    painter2.setPen(m_ColorTbl[255]);
-    UTCstr();
-    painter2.drawText(5,10,m_sutc);
-  }
-
-//  if(m_line==63) {
-  if(m_bDecodeFinished) {
-    /*
-    std::ifstream f;
-    f.open("./red.dat");
-    if(f) {
-      int x,y;
-      float freq,sync;
-      float slimit=6.0;
-      QPen pen0(Qt::red,1);
-      painter2.setPen(pen0);
-      for(int i=0; i<99999; i++) {
-        f >> freq >> sync;
-        if(f.eof()) break;
-        x=(freq - m_ZoomStartFreq)/df;
-        y=(sync-slimit)*3.0;
-        if(y>0) {
-          if(y>15.0) y=15.0;
-          if(x>=0 and x<=w) painter2.drawLine(x,0,x,y);
-          x=XfromFreq(float(fQSO()+0.001*freq));
-          painter1.setPen(pen0);
-          painter1.drawLine(x,0,x,y);
-        }
-      }
-      f.close();
-    }
-    */
-    m_bDecodeFinished=false;
-  }
-
-  m_paintAllZoom=false;
-  x00=x0;
-
-  QRect target2(0,h+60,w,h);           // (x,y,width,height)
-  QRect source2(0,0,w,h);
-  painter.drawPixmap(target2,m_ZoomWaterfallPixmap,source2);
+  painter.drawPixmap(0,m_h1,m_2DPixmap);
   m_paintEventBusy=false;
 }
 
-void CPlotter::DecodeFinished()
+void CPlotter::draw(float swide[], bool bScroll, bool bRed)
 {
-  m_bDecodeFinished=true;
-  update();                              //trigger a new paintEvent
-}
+  int j,j0;
+  static int ktop=0;
+  float y,y2,ymin;
+  double fac = sqrt(m_binsPerPixel*m_waterfallAvg/15.0);
+  double gain = fac*pow(10.0,0.02*m_plotGain);
+  double gain2d = pow(10.0,0.02*(m_plot2dGain));
 
-void CPlotter::draw(float s[], int i0, float splot[])                 //draw()
-{
-  int i,j,w,h;
-  float y;
+  if(m_bReference != m_bReference0) resizeEvent(NULL);
+  m_bReference0=m_bReference;
 
-  m_i0=i0;
-  w = m_WaterfallPixmap.width();
-  h = m_WaterfallPixmap.height();
-  double gain = pow(10.0,0.05*(m_plotGain+7));
-
-  //move current data down one line
-  //(must do this before attaching a QPainter object)
-  m_WaterfallPixmap.scroll(0,1,0,0,w,h);
-  m_ZoomWaterfallPixmap.scroll(0,1,0,0, w, h);
-  memmove(&m_zwf[32768],m_zwf,32768*(h-1));
+//move current data down one line (must do this before attaching a QPainter object)
+  if(bScroll) m_WaterfallPixmap.scroll(0,1,0,0,m_w,m_h1);
   QPainter painter1(&m_WaterfallPixmap);
+  m_2DPixmap = m_OverlayPixmap.copy(0,0,m_w,m_h2);
   QPainter painter2D(&m_2DPixmap);
+  if(!painter2D.isActive()) return;
+  QFont Font("Arial");
+  Font.setPointSize(12);
+  Font.setWeight(QFont::Normal);
+  painter2D.setFont(Font);
 
-  for(i=0; i<256; i++) {                     //Zero the histograms
-    m_hist1[i]=0;
-    m_hist2[i]=0;
-  }
-
-  painter2D.setPen(Qt::green);
-  QRect tmp(0,0,w,h);
-  painter2D.fillRect(tmp,Qt::black);
-  QPoint LineBuf[MAX_SCREENSIZE];
-  j=0;
-  bool strong0=false;
-  bool strong=false;
-
-  for(i=0; i<w; i++) {
-    strong=false;
-    if(s[i]<0) {
-      strong=true;
-      s[i]=-s[i];
-    }
-    y = 10.0*log10(s[i]);
-    int y1 = 5.0*gain*(y + 29 -m_plotZero);
-    if (y1<0) y1=0;
-    if (y1>254) y1=254;
-    if (s[i]>1.e29) y1=255;
-    m_hist1[y1]++;
-    painter1.setPen(m_ColorTbl[y1]);
-    painter1.drawPoint(i,0);
-    if(m_2Dspec) {
-      int y2 = gain*(y + 34 -m_plotZero);
-      if (y2<0) y2=0;
-      if (y2>254) y2=254;
-      if (s[i]>1.e29) y2=255;
-      if(strong != strong0 or i==w-1) {
-        painter2D.drawPolyline(LineBuf,j);
-        j=0;
-        strong0=strong;
-        if(strong0) painter2D.setPen(Qt::red);
-        if(!strong0) painter2D.setPen(Qt::green);
-      }
-      LineBuf[j].setX(i);
-      LineBuf[j].setY(h-y2);
-      j++;
-    }
-  }
-
-  for(i=0; i<32768; i++) {
-    y = 10.0*log10(splot[i]);
-    int y1 = 5.0*gain*(y + 30 - m_plotZero);
-    if (y1<0) y1=0;
-    if (y1>254) y1=254;
-    if (splot[i]>1.e29) y1=255;
-    m_hist2[y1]++;
-    m_zwf[i]=y1;
-  }
-
-  if(s[0]>1.0e29) m_line=0;
-  m_line++;
-  if(m_line == 13) {
-    UTCstr();
-    painter1.setPen(m_ColorTbl[255]);
-    painter1.drawText(5,10,m_sutc);
-    m_paintAllZoom=true;
-  }
-  update();                              //trigger a new paintEvent
-}
-
-void CPlotter::UTCstr()
-{
-  int ihr,imin;
-  if(datcom_.ndiskdat != 0) {
-    ihr=datcom_.nutc/100;
-    imin=(datcom_.nutc) % 100;
+  if(m_bLinearAvg) {
+    painter2D.setPen(Qt::yellow);
+  } else if(m_bReference) {
+    painter2D.setPen(Qt::blue);
   } else {
-    qint64 ms = QDateTime::currentMSecsSinceEpoch() % 86400000;
-    imin=ms/60000;
-    ihr=imin/60;
-    imin=imin % 60;
+    painter2D.setPen(Qt::green);
   }
-  m_sutc = QString {"%1:%2"}.arg (ihr,2,10,QLatin1Char('0')).arg (imin,2,10,QLatin1Char('0'));
+  static QPoint LineBuf[MAX_SCREENSIZE];
+  static QPoint LineBuf2[MAX_SCREENSIZE];
+  j=0;
+  j0=int(m_startFreq/m_fftBinWidth + 0.5);
+  int iz=XfromFreq(5000.0);
+  int jz=iz*m_binsPerPixel;
+  m_fMax=FreqfromX(iz);
+
+  m_line++;
+  if(bScroll) {
+    flat4_(swide,&iz,&m_Flatten);
+    flat4_(&dec_data.savg[j0],&jz,&m_Flatten);
+  }
+
+  ymin=1.e30;
+  if(swide[0]>1.e29 and swide[0]< 1.5e30) painter1.setPen(Qt::green);
+  if(swide[0]>1.4e30) painter1.setPen(Qt::yellow);
+  for(int i=0; i<iz; i++) {
+    y=swide[i];
+    if(y<ymin) ymin=y;
+    int y1 = 10.0*gain*y + 10*m_plotZero +40;
+    if (y1<0) y1=0;
+    if (y1>254) y1=254;
+    if (swide[i]<1.e29) painter1.setPen(g_ColorTbl[y1]);
+    painter1.drawPoint(i,0);
+  }
+
+  float y2min=1.e30;
+  float y2max=-1.e30;
+  for(int i=0; i<iz; i++) {
+    y=swide[i] - ymin;
+    y2=0;
+    if(m_bCurrent) y2 = gain2d*y + m_plot2dZero;            //Current
+
+    if(bScroll) {
+      float sum=0.0;
+      int j=j0+m_binsPerPixel*i;
+      for(int k=0; k<m_binsPerPixel; k++) {
+        sum+=dec_data.savg[j++];
+      }
+      m_sum[i]=sum;
+    }
+    if(m_bCumulative) y2=gain2d*(m_sum[i]/m_binsPerPixel + m_plot2dZero);
+    if(m_Flatten==0) y2 += 15;                      //### could do better! ###
+
+    if(m_bLinearAvg) {                                   //Linear Avg (yellow)
+      float sum=0.0;
+      int j=j0+m_binsPerPixel*i;
+      for(int k=0; k<m_binsPerPixel; k++) {
+        sum+=spectra_.syellow[j++];
+      }
+      y2=gain2d*sum/m_binsPerPixel + m_plot2dZero;
+    }
+
+    if(m_bReference) {                                   //Reference (red)
+      float df_ref=12000.0/6912.0;
+      int j=FreqfromX(i)/df_ref + 0.5;
+      y2=spectra_.ref[j] + m_plot2dZero;
+//      if(gain2d>1.5) y2=spectra_.filter[j] + m_plot2dZero;
+
+    }
+
+    if(i==iz-1) {
+      painter2D.drawPolyline(LineBuf,j);
+      if(m_mode=="QRA64") {
+        painter2D.setPen(Qt::red);
+        painter2D.drawPolyline(LineBuf2,ktop);
+      }
+    }
+    LineBuf[j].setX(i);
+    LineBuf[j].setY(int(0.9*m_h2-y2*m_h2/70.0));
+    if(y2<y2min) y2min=y2;
+    if(y2>y2max) y2max=y2;
+    j++;
+  }
+
+  if(swide[0]>1.0e29) m_line=0;
+  if(m_line == painter1.fontMetrics ().height ()) {
+    painter1.setPen(Qt::white);
+    QString t;
+    qint64 ms = QDateTime::currentMSecsSinceEpoch() % 86400000;
+    int n=(ms/1000) % m_TRperiod;
+    QDateTime t1=QDateTime::currentDateTimeUtc().addSecs(-n);
+    if(m_TRperiod < 60) {
+      t=t1.toString("hh:mm:ss") + "    " + m_rxBand;
+    } else {
+      t=t1.toString("hh:mm") + "    " + m_rxBand;
+    }
+    painter1.drawText (5, painter1.fontMetrics ().ascent (), t);
+  }
+
+  if(m_mode=="JT4" or m_mode=="QRA64") {
+    QPen pen3(Qt::yellow);                     //Mark freqs of JT4 single-tone msgs
+    painter2D.setPen(pen3);
+    Font.setWeight(QFont::Bold);
+    painter2D.setFont(Font);
+    int x1=XfromFreq(m_rxFreq);
+    y=0.2*m_h2;
+    painter2D.drawText(x1-4,y,"T");
+    x1=XfromFreq(m_rxFreq+250);
+    painter2D.drawText(x1-4,y,"M");
+    x1=XfromFreq(m_rxFreq+500);
+    painter2D.drawText(x1-4,y,"R");
+    x1=XfromFreq(m_rxFreq+750);
+    painter2D.drawText(x1-4,y,"73");
+  }
+
+    if(bRed) {
+      std::ifstream f;
+      f.open(m_redFile.toLatin1());
+      if(f) {
+        int x,y;
+        float freq,sync;
+        float slimit=6.0;
+        QPen pen0(Qt::red,1);
+        painter1.setPen(pen0);
+        for(int i=0; i<99999; i++) {
+          f >> freq >> sync;
+          if(f.eof()) break;
+          x=XfromFreq(freq);
+          y=(sync-slimit)*3.0;
+          if(y>0) {
+            if(y>15.0) y=15.0;
+            if(x>=0 and x<=m_w) {
+              painter1.setPen(pen0);
+              painter1.drawLine(x,0,x,y);
+            }
+          }
+        }
+        f.close();
+      }
+//      m_bDecodeFinished=false;
+    }
+
+  update();                                    //trigger a new paintEvent
+  m_bScaleOK=true;
 }
 
-void CPlotter::DrawOverlay()                                 //DrawOverlay()
+void CPlotter::drawRed(int ia, int ib, float swide[])
 {
+  m_ia=ia;
+  m_ib=ib;
+  draw(swide,false,true);
+}
+
+void CPlotter::DrawOverlay()                   //DrawOverlay()
+{
+  if(m_OverlayPixmap.isNull()) return;
   if(m_WaterfallPixmap.isNull()) return;
   int w = m_WaterfallPixmap.width();
-  int x,y;
+  int x,y,x1,x2,x3,x4,x5,x6;
   float pixperdiv;
+
+  double df = m_binsPerPixel*m_fftBinWidth;
+  QRect rect;
+  QPen penOrange(QColor(255,165,0),3);
+  QPen penGreen(Qt::green, 3);                 //Mark Tol range with green line
+  QPen penRed(Qt::red, 3);                     //Mark Tx freq with red
+  QPainter painter(&m_OverlayPixmap);
+  painter.initFrom(this);
+  QLinearGradient gradient(0, 0, 0 ,m_h2);     //fill background with gradient
+  gradient.setColorAt(1, Qt::black);
+  gradient.setColorAt(0, Qt::darkBlue);
+  painter.setBrush(gradient);
+  painter.drawRect(0, 0, m_w, m_h2);
+  painter.setBrush(Qt::SolidPattern);
+
+  m_fSpan = w*df;
+//  int n=m_fSpan/10;
+  m_freqPerDiv=10;
+  if(m_fSpan>100) m_freqPerDiv=20;
+  if(m_fSpan>250) m_freqPerDiv=50;
+  if(m_fSpan>500) m_freqPerDiv=100;
+  if(m_fSpan>1000) m_freqPerDiv=200;
+  if(m_fSpan>2500) m_freqPerDiv=500;
+
+  pixperdiv = m_freqPerDiv/df;
+  m_hdivs = w*df/m_freqPerDiv + 1.9999;
+
+  float xx0=float(m_startFreq)/float(m_freqPerDiv);
+  xx0=xx0-int(xx0);
+  int x0=xx0*pixperdiv+0.5;
+  for( int i=1; i<m_hdivs; i++) {                  //draw vertical grids
+    x = (int)((float)i*pixperdiv ) - x0;
+    if(x >= 0 and x<=m_w) {
+      painter.setPen(QPen(Qt::white, 1,Qt::DotLine));
+      painter.drawLine(x, 0, x , m_h2);
+    }
+  }
+
+  pixperdiv = (float)m_h2 / (float)VERT_DIVS;
+  painter.setPen(QPen(Qt::white, 1,Qt::DotLine));
+  for( int i=1; i<VERT_DIVS; i++) {                //draw horizontal grids
+    y = (int)( (float)i*pixperdiv );
+    painter.drawLine(0, y, w, y);
+  }
 
   QRect rect0;
   QPainter painter0(&m_ScalePixmap);
@@ -290,206 +342,212 @@ void CPlotter::DrawOverlay()                                 //DrawOverlay()
   //create Font to use for scales
   QFont Font("Arial");
   Font.setPointSize(12);
-  QFontMetrics metrics(Font);
   Font.setWeight(QFont::Normal);
   painter0.setFont(Font);
   painter0.setPen(Qt::black);
 
-  m_binsPerPixel = m_nSpan * 32768.0/(w*0.001*m_fSample) + 0.5;
-  double FreqPerDiv=5.0;
-  double df = m_binsPerPixel*0.001*m_fSample/32768.0;
-  m_hdivs = w*df/FreqPerDiv + 0.9999;
-  m_fSpan = w*df;
+  if(m_binsPerPixel < 1) m_binsPerPixel=1;
+  m_hdivs = w*df/m_freqPerDiv + 0.9999;
+
   m_ScalePixmap.fill(Qt::white);
   painter0.drawRect(0, 0, w, 30);
+  MakeFrequencyStrs();
 
-  //draw tick marks on wideband (upper) scale
-  pixperdiv = FreqPerDiv/df;
-  for( int i=1; i<m_hdivs; i++) {     //major ticks
-    x = (int)( (float)i*pixperdiv );
+//draw tick marks on upper scale
+  pixperdiv = m_freqPerDiv/df;
+  for( int i=0; i<m_hdivs; i++) {                    //major ticks
+    x = (int)((m_xOffset+i)*pixperdiv );
     painter0.drawLine(x,18,x,30);
   }
-  for( int i=1; i<5*m_hdivs; i++) {   //minor ticks
-    x = i*pixperdiv/5.0;
+  int minor=5;
+  if(m_freqPerDiv==200) minor=4;
+  for( int i=1; i<minor*m_hdivs; i++) {             //minor ticks
+    x = i*pixperdiv/minor;
     painter0.drawLine(x,24,x,30);
   }
 
   //draw frequency values
-  MakeFrequencyStrs();
   for( int i=0; i<=m_hdivs; i++) {
-    if(0==i) {
-      //left justify the leftmost text
-      x = (int)( (float)i*pixperdiv);
+    x = (int)((m_xOffset+i)*pixperdiv - pixperdiv/2);
+    if(int(x+pixperdiv/2) > 70) {
       rect0.setRect(x,0, (int)pixperdiv, 20);
-      painter0.drawText(rect0, Qt::AlignLeft|Qt::AlignVCenter,
-                       m_HDivText[i]);
+      painter0.drawText(rect0, Qt::AlignHCenter|Qt::AlignVCenter,m_HDivText[i]);
     }
-    else if(m_hdivs == i) {
-      //right justify the rightmost text
-      x = (int)( (float)i*pixperdiv - pixperdiv);
-      rect0.setRect(x,0, (int)pixperdiv, 20);
-      painter0.drawText(rect0, Qt::AlignRight|Qt::AlignVCenter,
-                       m_HDivText[i]);
+  }
+
+  float bw=9.0*12000.0/m_nsps;               //JT9
+
+  if(m_mode=="FT8") bw=7*12000.0/1920.0;     //FT8
+
+  if(m_mode=="JT4") {                        //JT4
+    bw=3*11025.0/2520.0;                     //Max tone spacing (3/4 of actual BW)
+    if(m_nSubMode==1) bw=2*bw;
+    if(m_nSubMode==2) bw=4*bw;
+    if(m_nSubMode==3) bw=9*bw;
+    if(m_nSubMode==4) bw=18*bw;
+    if(m_nSubMode==5) bw=36*bw;
+    if(m_nSubMode==6) bw=72*bw;
+
+    painter0.setPen(penGreen);
+    x1=XfromFreq(m_rxFreq-m_tol);
+    x2=XfromFreq(m_rxFreq+m_tol);
+    painter0.drawLine(x1,29,x2,29);
+    for(int i=0; i<4; i++) {
+      x1=XfromFreq(m_rxFreq+bw*i/3.0);
+      int j=24;
+      if(i==0) j=18;
+      painter0.drawLine(x1,j,x1,30);
+    }
+    painter0.setPen(penRed);
+    for(int i=0; i<4; i++) {
+      x1=XfromFreq(m_txFreq+bw*i/3.0);
+      painter0.drawLine(x1,12,x1,18);
+    }
+  }
+
+  if(m_modeTx=="JT9" and m_nSubMode>0) {     //JT9
+    bw=8.0*12000.0/m_nsps;
+    if(m_nSubMode==1) bw=2*bw;   //B
+    if(m_nSubMode==2) bw=4*bw;   //C
+    if(m_nSubMode==3) bw=8*bw;   //D
+    if(m_nSubMode==4) bw=16*bw;  //E
+    if(m_nSubMode==5) bw=32*bw;  //F
+    if(m_nSubMode==6) bw=64*bw;  //G
+    if(m_nSubMode==7) bw=128*bw; //H
+  }
+
+  if(m_mode=="QRA64") {                      //QRA64
+    bw=63.0*12000.0/m_nsps;
+    if(m_nSubMode==1) bw=2*bw;   //B
+    if(m_nSubMode==2) bw=4*bw;   //C
+    if(m_nSubMode==3) bw=8*bw;   //D
+    if(m_nSubMode==4) bw=16*bw;  //E
+  }
+
+  if(m_modeTx=="JT65") {                     //JT65
+    bw=65.0*11025.0/4096.0;
+    if(m_nSubMode==1) bw=2*bw;   //B
+    if(m_nSubMode==2) bw=4*bw;   //C
+  }
+
+  painter0.setPen(penGreen);
+  if(m_mode=="WSPR") {
+    x1=XfromFreq(1400);
+    x2=XfromFreq(1600);
+    painter0.drawLine(x1,29,x2,29);
+  }
+
+  if(m_mode=="WSPR-LF") {
+    x1=XfromFreq(1600);
+    x2=XfromFreq(1700);
+    painter0.drawLine(x1,29,x2,29);
+  }
+
+  if(m_mode=="FreqCal") {                   //FreqCal
+    x1=XfromFreq(m_rxFreq-m_tol);
+    x2=XfromFreq(m_rxFreq+m_tol);
+    painter0.drawLine(x1,29,x2,29);
+    x1=XfromFreq(m_rxFreq);
+    painter0.drawLine(x1,24,x1,30);
+  }
+
+  if(m_mode=="JT9" or m_mode=="JT65" or m_mode=="JT9+JT65" or m_mode=="QRA64" or m_mode=="FT8") {
+
+    if(m_mode=="QRA64" or (m_mode=="JT65" and m_bVHF)) {
+      painter0.setPen(penGreen);
+      x1=XfromFreq(m_rxFreq-m_tol);
+      x2=XfromFreq(m_rxFreq+m_tol);
+      painter0.drawLine(x1,28,x2,28);
+      x1=XfromFreq(m_rxFreq);
+      painter0.drawLine(x1,24,x1,30);
+
+      if(m_mode=="JT65") {
+        painter0.setPen(penOrange);
+        x3=XfromFreq(m_rxFreq+20.0*bw/65.0);    //RO
+        painter0.drawLine(x3,24,x3,30);
+        x4=XfromFreq(m_rxFreq+30.0*bw/65.0);    //RRR
+        painter0.drawLine(x4,24,x4,30);
+        x5=XfromFreq(m_rxFreq+40.0*bw/65.0);    //73
+        painter0.drawLine(x5,24,x5,30);
+      }
+      painter0.setPen(penGreen);
+      x6=XfromFreq(m_rxFreq+bw);             //Highest tone
+      painter0.drawLine(x6,24,x6,30);
+
     } else {
-      //center justify the rest of the text
-      x = (int)( (float)i*pixperdiv - pixperdiv/2);
-      rect0.setRect(x,0, (int)pixperdiv, 20);
-      painter0.drawText(rect0, Qt::AlignHCenter|Qt::AlignVCenter,
-                       m_HDivText[i]);
+      painter0.setPen(penGreen);
+      x1=XfromFreq(m_rxFreq);
+      x2=XfromFreq(m_rxFreq+bw);
+      painter0.drawLine(x1,24,x1,30);
+      painter0.drawLine(x1,28,x2,28);
+      painter0.drawLine(x2,24,x2,30);
     }
   }
 
-
-  if(m_2Dspec) {
-    QPen pen0(Qt::green, 3);                 //Mark Cal Freq with green tick
-    painter0.setPen(pen0);
-    x = m_xClick;
-    painter0.drawLine(x,15,x,30);
-    int x0=(16384-m_i0)/m_binsPerPixel;
-    m_fGreen=(x-x0)*df;
-    x0 += (x0-x);
-    QPen pen3(Qt::red, 3);
-    painter0.setPen(pen3);
-    if(x0>0 and x0<w) painter0.drawLine(x0,15,x0,30);
-  } else {
-    QPen pen0(Qt::green, 3);                 //Mark fQSO with green tick
-    painter0.setPen(pen0);
-    x = XfromFreq(float(fQSO()));
-    painter0.drawLine(x,15,x,30);
-    QPen pen3(Qt::red, 3);                  //Mark Tx freq (kHz) with red tick
-    painter0.setPen(pen3);
-    x = XfromFreq(float(m_TXkHz));
-    painter0.drawLine(x,0,x,15);
+  if(m_mode=="JT9" or m_mode=="JT65" or m_mode=="JT9+JT65" or
+     m_mode.mid(0,4)=="WSPR" or m_mode=="QRA64" or m_mode=="FT8") {
+    painter0.setPen(penRed);
+    x1=XfromFreq(m_txFreq);
+    x2=XfromFreq(m_txFreq+bw);
+    if(m_mode=="WSPR") {
+      bw=4*12000.0/8192.0;                  //WSPR
+      x1=XfromFreq(m_txFreq-0.5*bw);
+      x2=XfromFreq(m_txFreq+0.5*bw);
+    }
+    if(m_mode=="WSPR-LF") {
+      bw=3*12000.0/8640.0;                  //WSPR-LF
+      x1=XfromFreq(m_txFreq-0.5*bw);
+      x2=XfromFreq(m_txFreq+0.5*bw);
+    }
+    painter0.drawLine(x1,17,x1,21);
+    painter0.drawLine(x1,17,x2,17);
+    painter0.drawLine(x2,17,x2,21);
   }
 
-  // Now make the zoomed scale, using m_ZoomScalePixmap and painter3
-  QRect rect1;
-  QPainter painter3(&m_ZoomScalePixmap);
-  painter3.setFont(Font);
-  painter3.setPen(Qt::black);
-
-  FreqPerDiv=0.2;
-  df = 0.001*m_fSample/32768.0;
-  m_hdivs = 32768*df/FreqPerDiv + 0.9999;
-  int nlabs=df*w/0.2 + 1.0;
-  m_ZoomScalePixmap.fill(Qt::white);
-  painter3.drawRect(0, 0, w, 30);
-
-  pixperdiv = FreqPerDiv/df;
-  for( int i=0; i<10*nlabs; i++) {
-    x = i*pixperdiv/10;
-    y=24;
-    if ((i%5) == 0) y=18;
-    painter3.drawLine(x,y,x,30);
+  if(m_mode=="JT9+JT65") {
+    QPen pen2(Qt::blue, 3);                //Mark the JT65 | JT9 divider
+    painter0.setPen(pen2);
+    x1=XfromFreq(m_fMin);
+    if(x1<2) x1=2;
+    x2=x1+30;
+    painter0.drawLine(x1,8,x1,28);
   }
 
-  //draw frequency values
-  MakeFrequencyStrs();
-  for( int i=0; i<=nlabs; i++) {
-    x = (int)( (float)i*pixperdiv - pixperdiv/2);
-    rect1.setRect(x,0, (int)pixperdiv, 20);
-    painter3.drawText(rect1, Qt::AlignHCenter|Qt::AlignVCenter,
-                      m_HDivText[i]);
+  if(m_dialFreq>10.13 and m_dialFreq< 10.15 and m_mode.mid(0,4)!="WSPR") {
+    float f1=1.0e6*(10.1401 - m_dialFreq);
+    float f2=f1+200.0;
+    x1=XfromFreq(f1);
+    x2=XfromFreq(f2);
+    if(x1<=m_w and x2>=0) {
+      painter0.setPen(penOrange);               //Mark WSPR sub-band orange
+      painter0.drawLine(x1,9,x2,9);
+    }
   }
-
-  df=m_fSample/32768.0;
-  if(m_bLockTxRx) m_TxDF=m_DF;
-  x = (m_DF + m_mode65*66*11025.0/4096.0 - m_ZoomStartFreq)/df;
-  QPen pen2(Qt::darkGreen, 3);      //Mark top JT65B tone with dark Green tick
-  painter3.setPen(pen2);
-  painter3.drawLine(x,15,x,30);
-  x = (m_DF - m_ZoomStartFreq)/df;
-  QPen pen1(Qt::green, 3);                //Mark DF with a green tick
-  painter3.setPen(pen1);
-  painter3.drawLine(x,15,x,30);
-  for(int i=2; i<5; i++) {                //Mark the shorthand freqs
-    x = (m_DF + m_mode65*10*i*11025.0/4096.0 - m_ZoomStartFreq)/df;
-    painter3.drawLine(x,20,x,30);
-  }
-  int x1=(m_DF - m_tol - m_ZoomStartFreq)/df;
-  int x2=(m_DF + m_tol - m_ZoomStartFreq)/df;
-  pen1.setWidth(4);
-  painter3.setPen(pen1);
-  painter3.drawLine(x1,28,x2,28);
-
-  pen1.setWidth(3);
-  pen1.setColor(Qt::red);                  //Mark Tx DF with red tick
-  painter3.setPen(pen1);
-  x = (m_TxDF - m_ZoomStartFreq)/df;
-  painter3.drawLine(x,0,x,15);
 }
 
 void CPlotter::MakeFrequencyStrs()                       //MakeFrequencyStrs
 {
-  float StartFreq = m_StartFreq;
-  float freq;
-  int i,j;
-  int FreqPerDiv=5;
-
-  if(m_hdivs > 100) {
-    m_FreqUnits = 1;
-    FreqPerDiv = 200;
-    int w = m_WaterfallPixmap.width();
-    float df=m_fSample/32768.0;
-    StartFreq = -w*df/2;
-    int n=StartFreq/FreqPerDiv;
-    StartFreq=n*200;
-    m_ZoomStartFreq = (int)StartFreq;
-  }
-  int numfractdigits = (int)log10((double)m_FreqUnits);
-
-  if(1 == m_FreqUnits) {
-    //if units is Hz then just output integer freq
-    for(int i=0; i<=m_hdivs; i++) {
-      freq = StartFreq/(float)m_FreqUnits;
-      m_HDivText[i].setNum((int)freq);
-      StartFreq += FreqPerDiv;
-    }
-    return;
-  }
-  //here if is fractional frequency values
-  //so create max sized text based on frequency units
+  int f=(m_startFreq+m_freqPerDiv-1)/m_freqPerDiv;
+  f*=m_freqPerDiv;
+  m_xOffset=float(f-m_startFreq)/m_freqPerDiv;
   for(int i=0; i<=m_hdivs; i++) {
-    freq = StartFreq/(float)m_FreqUnits;
-    m_HDivText[i].setNum(freq,'f', numfractdigits);
-    StartFreq += FreqPerDiv;
-  }
-  //now find the division text with the longest non-zero digit
-  //to the right of the decimal point.
-  int max = 0;
-  for(i=0; i<=m_hdivs; i++) {
-    int dp = m_HDivText[i].indexOf('.');
-    int l = m_HDivText[i].length()-1;
-    for(j=l; j>dp; j--) {
-      if(m_HDivText[i][j] != '0')
-        break;
-    }
-    if( (j-dp) > max)
-      max = j-dp;
-  }
-  //truncate all strings to maximum fractional length
-  StartFreq = m_CenterFreq - 0.5*m_fSpan;
-  for( i=0; i<=m_hdivs; i++) {
-    freq = (float)StartFreq/(float)m_FreqUnits;
-    m_HDivText[i].setNum(freq,'f', max);
-    StartFreq += FreqPerDiv;
+    m_HDivText[i].setNum(f);
+    f+=m_freqPerDiv;
   }
 }
 
 int CPlotter::XfromFreq(float f)                               //XfromFreq()
 {
-  float w = m_WaterfallPixmap.width();
-  int x = (int) w * (f - m_StartFreq)/m_fSpan;
+//  float w = m_WaterfallPixmap.width();
+  int x = int(m_w * (f - m_startFreq)/m_fSpan + 0.5);
   if(x<0 ) return 0;
-  if(x>(int)w) return m_WaterfallPixmap.width();
+  if(x>m_w) return m_w;
   return x;
 }
 
 float CPlotter::FreqfromX(int x)                               //FreqfromX()
 {
-  float w = m_WaterfallPixmap.width();
-  float f =m_CenterFreq - 0.5*m_fSpan + m_fSpan * x/w;
-  return f;
+  return float(m_startFreq + x*m_binsPerPixel*m_fftBinWidth);
 }
 
 void CPlotter::SetRunningState(bool running)              //SetRunningState()
@@ -502,7 +560,7 @@ void CPlotter::setPlotZero(int plotZero)                  //setPlotZero()
   m_plotZero=plotZero;
 }
 
-int CPlotter::getPlotZero()                               //getPlotZero()
+int CPlotter::plotZero()                                  //PlotZero()
 {
   return m_plotZero;
 }
@@ -512,47 +570,178 @@ void CPlotter::setPlotGain(int plotGain)                  //setPlotGain()
   m_plotGain=plotGain;
 }
 
-int CPlotter::getPlotGain()                               //getPlotGain()
+int CPlotter::plotGain()                                 //plotGain()
 {
   return m_plotGain;
 }
 
-void CPlotter::SetCenterFreq(int f)                   //setCenterFreq()
+int CPlotter::plot2dGain()                                //plot2dGain
 {
-// f is the integer kHz portion of cfreq, from Linrad packets
-  if(f<0) f=m_nkhz;
-  int ns = (f+m_FreqOffset-0.5*m_fSpan)/5.0 + 0.5;
-  double fs = 5*ns;
-  m_CenterFreq = fs + 0.5*m_fSpan;
+  return m_plot2dGain;
 }
 
-qint64 CPlotter::centerFreq()                             //centerFreq()
+void CPlotter::setPlot2dGain(int n)                       //setPlot2dGain
 {
-  return m_CenterFreq;
+  m_plot2dGain=n;
+  update();
 }
 
-void CPlotter::SetStartFreq(quint64 f)                    //SetStartFreq()
+int CPlotter::plot2dZero()                                //plot2dZero
 {
-  m_StartFreq=f;
-//    resizeEvent(NULL);
+  return m_plot2dZero;
+}
+
+void CPlotter::setPlot2dZero(int plot2dZero)              //setPlot2dZero
+{
+  m_plot2dZero=plot2dZero;
+}
+
+void CPlotter::setStartFreq(int f)                    //SetStartFreq()
+{
+  m_startFreq=f;
+  resizeEvent(NULL);
+  update();
+}
+
+int CPlotter::startFreq()                              //startFreq()
+{
+  return m_startFreq;
+}
+
+int CPlotter::plotWidth(){return m_WaterfallPixmap.width();}     //plotWidth
+void CPlotter::UpdateOverlay() {DrawOverlay();}                  //UpdateOverlay
+void CPlotter::setDataFromDisk(bool b) {m_dataFromDisk=b;}       //setDataFromDisk
+
+void CPlotter::setRxRange(int fMin)                           //setRxRange
+{
+  m_fMin=fMin;
+}
+
+void CPlotter::setBinsPerPixel(int n)                         //setBinsPerPixel
+{
+  m_binsPerPixel = n;
+  DrawOverlay();                         //Redraw scales and ticks
+  update();                              //trigger a new paintEvent}
+}
+
+int CPlotter::binsPerPixel()                                   //binsPerPixel
+{
+  return m_binsPerPixel;
+}
+
+void CPlotter::setWaterfallAvg(int n)                         //setBinsPerPixel
+{
+  m_waterfallAvg = n;
+}
+
+void CPlotter::setRxFreq (int x)                               //setRxFreq
+{
+  m_rxFreq = x;         // x is freq in Hz
   DrawOverlay();
+  update();
 }
 
-qint64 CPlotter::startFreq()                              //startFreq()
+int CPlotter::rxFreq() {return m_rxFreq;}                      //rxFreq
+
+void CPlotter::mouseReleaseEvent (QMouseEvent * event)
 {
-  return m_StartFreq;
+  if (Qt::LeftButton == event->button ()) {
+    int x=event->x();
+    if(x<0) x=0;
+    if(x>m_Size.width()) x=m_Size.width();
+    bool ctrl = (event->modifiers() & Qt::ControlModifier);
+    bool shift = (event->modifiers() & Qt::ShiftModifier);
+    int newFreq = int(FreqfromX(x)+0.5);
+    int oldTxFreq = m_txFreq;
+    int oldRxFreq = m_rxFreq;
+    if (ctrl) {
+      emit setFreq1 (newFreq, newFreq);
+    } else if (shift) {
+      emit setFreq1 (oldRxFreq, newFreq);
+    } else {
+      emit setFreq1(newFreq,oldTxFreq);
+    }
+
+    int n=1;
+    if(ctrl) n+=100;
+    emit freezeDecode1(n);
+  }
+  else {
+    event->ignore ();           // let parent handle
+  }
 }
 
-void CPlotter::SetFreqOffset(quint64 f)                   //SetFreqOffset()
+void CPlotter::mouseDoubleClickEvent (QMouseEvent * event)
 {
-  m_FreqOffset=f;
+  if (Qt::LeftButton == event->button ()) {
+    bool ctrl = (event->modifiers() & Qt::ControlModifier);
+    int n=2;
+    if(ctrl) n+=100;
+    emit freezeDecode1(n);
+  }
+  else {
+    event->ignore ();           // let parent handle
+  }
+}
+
+void CPlotter::setNsps(int ntrperiod, int nsps)                    //setNsps
+{
+  m_TRperiod=ntrperiod;
+  m_nsps=nsps;
+  m_fftBinWidth=1500.0/2048.0;
+  if(m_nsps==15360)  m_fftBinWidth=1500.0/2048.0;
+  if(m_nsps==40960)  m_fftBinWidth=1500.0/6144.0;
+  if(m_nsps==82944)  m_fftBinWidth=1500.0/12288.0;
+  if(m_nsps==252000) m_fftBinWidth=1500.0/32768.0;
+  DrawOverlay();                         //Redraw scales and ticks
+  update();                              //trigger a new paintEvent}
+}
+
+void CPlotter::setTxFreq(int n)                                 //setTxFreq
+{
+  m_txFreq=n;
   DrawOverlay();
+  update();
 }
 
-qint64 CPlotter::freqOffset() {return m_FreqOffset;}         //freqOffset()
-int CPlotter::plotWidth(){return m_WaterfallPixmap.width();}
-void CPlotter::UpdateOverlay() {DrawOverlay();}
-void CPlotter::setDataFromDisk(bool b) {m_dataFromDisk=b;}
+void CPlotter::setMode(QString mode)                            //setMode
+{
+  m_mode=mode;
+}
+
+void CPlotter::setSubMode(int n)                                //setSubMode
+{
+  m_nSubMode=n;
+}
+
+void CPlotter::setModeTx(QString modeTx)                        //setModeTx
+{
+  m_modeTx=modeTx;
+}
+
+int CPlotter::Fmax()
+{
+  return m_fMax;
+}
+
+void CPlotter::setDialFreq(double d)
+{
+  m_dialFreq=d;
+  DrawOverlay();
+  update();
+}
+
+void CPlotter::setRxBand(QString band)
+{
+  m_rxBand=band;
+}
+
+void CPlotter::setFlatten(bool b1, bool b2)
+{
+  m_Flatten=0;
+  if(b1) m_Flatten=1;
+  if(b2) m_Flatten=2;
+}
 
 void CPlotter::setTol(int n)                                 //setTol()
 {
@@ -560,196 +749,25 @@ void CPlotter::setTol(int n)                                 //setTol()
   DrawOverlay();
 }
 
-void CPlotter::setBinsPerPixel(int n) {m_binsPerPixel = n;}  //set nbpp
-
-int CPlotter::binsPerPixel(){return m_binsPerPixel;}         //get nbpp
-
-void CPlotter::setFQSO(int x, bool bf)                       //setFQSO()
+void CPlotter::setColours(QVector<QColor> const& cl)
 {
-  if(bf) {
-    m_fQSO=x;         // x is freq in kHz
-  } else {
-    if(x<0) x=0;      // x is pixel number
-    if(x>m_Size.width()) x=m_Size.width();
-    m_fQSO = int(FreqfromX(x)+0.5);
-    m_xClick=x;
-  }
-  if(m_bLockTxRx) m_TXkHz=m_fQSO;
-  m_TXfreq = floor(datcom_.fcenter) + 0.001*m_TXkHz;
-  DrawOverlay();
+  g_ColorTbl = cl;
+}
+
+void CPlotter::SetPercent2DScreen(int percent)
+{
+  m_Percent2DScreen=percent;
+  resizeEvent(NULL);
   update();
 }
-
-void CPlotter::setFcal(int n)                                  //setFcal()
+void CPlotter::setVHF(bool bVHF)
 {
-  m_fCal=n;
+  m_bVHF=bVHF;
 }
 
-void CPlotter::setNkhz(int n)                                  //setNkhz()
+void CPlotter::setRedFile(QString fRed)
 {
-  m_nkhz=n;
-}
-
-int CPlotter::fQSO() {return m_fQSO;}                          //get fQSO
-
-int CPlotter::DF() {return m_DF;}                              // get DF
-
-void CPlotter::mousePressEvent(QMouseEvent *event)       //mousePressEvent
-{
-  int h = (m_Size.height()-60)/2;
-  int x=event->x();
-  int y=event->y();
-  int button=event->button();
-  if(y < h+30) {                                      // Wideband waterfall
-    if(button==1) {
-      setFQSO(x,false);
-    }
-    if(button==2 and !m_bLockTxRx) {
-      if(x<0) x=0;      // x is pixel number
-      if(x>m_Size.width()) x=m_Size.width();
-      m_TXkHz = int(FreqfromX(x)+0.5);
-      m_TXfreq = floor(datcom_.fcenter) + 0.001*m_TXkHz;
-    }
-  } else {                                            // Zoomed waterfall
-    if(button==1) m_DF=int(m_ZoomStartFreq + x*m_fSample/32768.0);
-    if(button==2 and !m_bLockTxRx) m_TxDF=int(m_ZoomStartFreq + x*m_fSample/32768.0);
-    if(m_bLockTxRx) m_TxDF=m_DF;
-  }
-  DrawOverlay();
-  update();
-}
-
-void CPlotter::mouseDoubleClickEvent(QMouseEvent *event)  //mouse2click
-{
-  if(event->button()!=1) return;       //Act only on left double-click
-  int h = (m_Size.height()-60)/2;
-  int x=event->x();
-  int y=event->y();
-  if(y < h+30) {
-    m_DF=0;
-    setFQSO(x,false);
-    emit freezeDecode1(2);                  //### ???
-  } else {
-    float f = m_ZoomStartFreq + x*m_fSample/32768.0;
-    m_DF=int(f);
-    emit freezeDecode1(1);
-    DrawOverlay();
-  }
-}
-
-int CPlotter::autoZero()                                        //autoZero()
-{
-  m_z1=0;
-  m_z2=0;
-  int sum1=0;
-  for(int i=0; i<256; i++) {
-    sum1 += m_hist1[i];
-    if(sum1 > m_Size.width()/2) {
-      m_z1=i;
-      break;
-    }
-  }
-  int sum2=0;
-  for(int i=0; i<256; i++) {
-    sum2 += m_hist2[i];
-    if(sum2 > 16384) {
-      m_z2=i;
-      break;
-    }
-  }
-  double gain = pow(10.0,0.05*(m_plotGain+7));
-//  double dz1 = (m_z1-38)/(5.0*gain);
-  double dz2 = (m_z2-28)/(5.0*gain);
-  if(m_z2 < 255) m_plotZero = int(m_plotZero + dz2 + 0.5);
-  return m_plotZero;
-}
-
-void CPlotter::setNSpan(int n)                                  //setNSpan()
-{
-  m_nSpan=n;
-}
-
-void CPlotter::setPalette(QString palette)                      //setPalette()
-{
-  if(palette=="Linrad") {
-    float twopi=6.2831853;
-    float r,g,b,phi,x;
-    for(int i=0; i<256; i++) {
-      r=0.0;
-      if(i>105 and i<=198) {
-        phi=(twopi/4.0) * (i-105.0)/(198.0-105.0);
-        r=sin(phi);
-      } else if(i>=198) {
-          r=1.0;
-      }
-
-      g=0.0;
-      if(i>35 and i<198) {
-        phi=(twopi/4.0) * (i-35.0)/(122.5-35.0);
-        g=0.625*sin(phi);
-      } else if(i>=198) {
-        x=(i-186.0);
-        g=-0.014 + 0.0144*x -0.00007*x*x +0.000002*x*x*x;
-        if(g>1.0) g=1.0;
-      }
-
-      b=0.0;
-      if(i<=117) {
-        phi=(twopi/2.0) * i/117.0;
-        b=0.4531*sin(phi);
-      } else if(i>186) {
-        x=(i-186.0);
-        b=-0.014 + 0.0144*x -0.00007*x*x +0.000002*x*x*x;
-        if(b>1.0) b=1.0;
-      }
-      m_ColorTbl[i].setRgb(int(255.0*r),int(255.0*g),int(255.0*b));
-    }
-    m_ColorTbl[255].setRgb(255,255,100);
-
-  }
-
-  if(palette=="CuteSDR") {
-      for( int i=0; i<256; i++) {
-      if( (i<43) )
-        m_ColorTbl[i].setRgb( 0,0, 255*(i)/43);
-      if( (i>=43) && (i<87) )
-        m_ColorTbl[i].setRgb( 0, 255*(i-43)/43, 255 );
-      if( (i>=87) && (i<120) )
-        m_ColorTbl[i].setRgb( 0,255, 255-(255*(i-87)/32));
-      if( (i>=120) && (i<154) )
-        m_ColorTbl[i].setRgb( (255*(i-120)/33), 255, 0);
-      if( (i>=154) && (i<217) )
-        m_ColorTbl[i].setRgb( 255, 255 - (255*(i-154)/62), 0);
-      if( (i>=217)  )
-        m_ColorTbl[i].setRgb( 255, 0, 128*(i-217)/38);
-    }
-    m_ColorTbl[255].setRgb(255,255,100);
-  }
-}
-
-void CPlotter::setFsample(int n)
-{
-  m_fSample=n;
-}
-
-void CPlotter::setMode65(int n)
-{
-  m_mode65=n;
-  DrawOverlay();                         //Redraw scales and ticks
-  update();                              //trigger a new paintEvent
-}
-
-void CPlotter::set2Dspec(bool b)
-{
-  m_2Dspec=b;
-  m_paintAllZoom=!b;
-  DrawOverlay();                         //Redraw scales and ticks
-  update();                              //trigger a new paintEvent}
-}
-
-double CPlotter::fGreen()
-{
-  return m_fGreen;
+  m_redFile=fRed;
 }
 
 void CPlotter::setLockTxRx(bool b)

@@ -23,9 +23,7 @@
      integer(c_int) :: nsubmode
      logical(c_bool) :: nagain
      integer(c_int) :: ndepth
-     logical(c_bool) :: lft8apon 
-     logical(c_bool) :: lapcqonly
-     logical(c_bool) :: ljt65apon 
+     logical(c_bool) :: lapon 
      integer(c_int) :: napwid
      integer(c_int) :: ntxmode
      integer(c_int) :: nmode
@@ -41,19 +39,14 @@
      integer(c_int) :: naggressive
      logical(c_bool) :: nrobust
      integer(c_int) :: nexp_decode
-     integer(c_int) :: max_drift
-     character(kind=c_char) :: datetime(20)
-     character(kind=c_char) :: mycall(12)
-     character(kind=c_char) :: mygrid(6)
-     character(kind=c_char) :: hiscall(12)
-     character(kind=c_char) :: hisgrid(6)
-     logical(c_bool) :: b_even_seq
-     logical(c_bool) :: b_superfox
-     integer(c_int) :: yymmdd
+     character(kind=c_char, len=20) :: datetime
+     character(kind=c_char, len=12) :: mycall
+     character(kind=c_char, len=6) :: mygrid
+     character(kind=c_char, len=12) :: hiscall
+     character(kind=c_char, len=6) :: hisgrid
   end type params_block
 
   type, bind(C) :: dec_data
-     integer(c_int) :: ipc(3)
      real(c_float) :: ss(184,NSMAX)
      real(c_float) :: savg(NSMAX)
      real(c_float) :: sred(5760)

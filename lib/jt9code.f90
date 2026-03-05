@@ -71,11 +71,9 @@ program jt9code
 
 10   bad=" "
      expected = 'EXACT'
-     if(decoded.ne.msg0) then
-        bad="*"
-        if(decoded(1:13).eq.msg0(1:13) .and.                             &
-             decoded(14:22).eq. '         ') expected = 'TRUNCATED'
-     endif
+     if (msg0.ne.msgchk) expected = 'TRUNCATED'
+     if (nmsg.eq.1) expected = 'UNKNOWN'
+     if(decoded.ne.msgchk) bad="*"
      write(*,1020) imsg,msg0,decoded,bad,itype,msgtype,expected
 1020 format(i2,'.',1x,a22,1x,a22,1x,a1,i3,":",a10,2x,a22)
   enddo

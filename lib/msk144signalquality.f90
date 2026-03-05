@@ -1,15 +1,16 @@
 subroutine msk144signalquality(cframe,snr,freq,t0,softbits,msg,dxcall,       &
    btrain,datadir,nbiterrors,eyeopening,pcoeffs)
 
-  character*37 msg,msgsent
+  character*22 msg,msgsent
   character*12 dxcall
   character*12 training_dxcall
   character*12 trained_dxcall
+  character*6 mygrid
   character*512 pcoeff_filename
   character*8 date
   character*10 time
   character*5 zone
-  character*(*) datadir
+  character*512 datadir
 
   complex cframe(864)
   complex cross(864)
@@ -22,6 +23,7 @@ subroutine msk144signalquality(cframe,snr,freq,t0,softbits,msg,dxcall,       &
   integer msgbits(144)
   integer values(8)
 
+  logical*1 bcontest
   logical*1 btrain
   logical*1 first
   logical*1 currently_training
@@ -89,8 +91,10 @@ subroutine msk144signalquality(cframe,snr,freq,t0,softbits,msg,dxcall,       &
   enddo
 
 ! generate tones from decoded message
+  mygrid="EN50"
   ichk=0
-  call genmsk_128_90(msg,ichk,msgsent,i4tone,itype)
+  bcontest=.false.
+  call genmsk144(msg,mygrid,ichk,bcontest,msgsent,i4tone,itype)
 
 ! reconstruct message bits from tones
   msgbits(1)=0
@@ -191,7 +195,9 @@ subroutine msk144signalquality(cframe,snr,freq,t0,softbits,msg,dxcall,       &
         write(pcoeff_filename,'(i2.2,i2.2,i2.2,"_",i2.2,i2.2,i2.2)')    &
           values(1)-2000,values(2),values(3),values(5),values(6),values(7)
         pcoeff_filename=trim(trained_dxcall)//"_"//trim(pcoeff_filename)//".pcoeff"
-        pcoeff_filename=datadir//'/'//trim(pcoeff_filename)
+        l1=index(datadir,char(0))-1
+        datadir(l1+1:l1+1)="/"
+        pcoeff_filename=datadir(1:l1+1)//trim(pcoeff_filename)
 !write(*,*) 'trained - writing coefficients to: ',pcoeff_filename
         open(17,file=pcoeff_filename,status='new')
         write(17,'(i4,2f10.2,3i5,5e25.16)') navg,sqrt(chisqr),rmsdiff,NFREQLOW,NFREQHIGH,nterms,a

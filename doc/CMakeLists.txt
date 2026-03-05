@@ -30,7 +30,8 @@ set (UG_SRCS
   install-mac.adoc
   install-windows.adoc
   introduction.adoc
-  intro_subsections.adoc
+  measurement_tools.adoc
+  protocols.adoc
   logging.adoc
   make-qso.adoc
   measurement_tools.adoc
@@ -49,54 +50,40 @@ set (UG_SRCS
   system-requirements.adoc
   transceiver-setup.adoc
   tutorial-example1.adoc
+  tutorial-example2.adoc
   tutorial-example3.adoc
-  tutorial-example4.adoc
-  tutorial-example5.adoc
-  tutorial-example6.adoc
-  tutorial-download-samples.adoc
+  tutorial-main-window.adoc
   tutorial-wide-graph-settings.adoc
   utilities.adoc
-  message-creator.adoc
   vhf-features.adoc
   wsjtx-main.adoc
   wspr.adoc
   )
 
 set (UG_IMGS
-  images/active_stations.png
-  images/Add_Frequency.png
-  images/Add_station_info.png
+  images/130610_2343-wav-80.png
+  images/170709_135615.wav.png
   images/AstroData_2.png
   images/Astronomical_data.png
   images/auto-seq.png
   images/band-settings.png
-  images/Best_S+P.png
   images/colors.png
   images/config-menu.png
   images/decode-menu.png
+  images/decodes.png
   images/download_samples.png
-  images/Echo_1296.png
-  images/EME_Deep_0.png
-  images/EME_Deep_1.png
-  images/EME_Deep_2.png
   images/file-menu.png
   images/FreqCal.png
   images/FreqCal_Graph.png
   images/FreqCal_Results.png
   images/freemsg.png
-  images/FST4_center.png
-  images/FST4_Decoding_Limits.png
-  images/FST4W_RoundRobin.png
-  images/ft4_decodes.png
-  images/ft4_waterfall.png
   images/ft8_decodes.png
-  images/FT8_waterfall.png
   images/help-menu.png
   images/JT4F.png
   images/JT65B.png
   images/keyboard-shortcuts.png
   images/MSK144.png
-  images/Q65_6m_ionoscatter.png
+  images/QRA64.png
   images/WSPR_WideGraphControls.png
   images/WSPR_1a.png
   images/WSPR_2.png
@@ -114,15 +101,6 @@ set (UG_IMGS
   images/r3666-config-screen-80.png
   images/r3666-main-ui-80.png
   images/r4148-txmac-ui.png
-  images/mc1.png
-  images/mc2.png
-  images/mc3.png
-  images/mc4.png
-  images/mc5.png
-  images/mc6.png
-  images/mc7.png
-  images/Split_settings.png
-  images/letter-s.png
   images/RadioTab.png
   images/reporting.png
   images/save-menu.png
@@ -139,7 +117,7 @@ set (UG_IMGS
   images/VHF_controls.png
   images/view-menu.png
   images/wide-graph-controls.png
-  images/Windows_Dark.png
+
 )
 
 find_program (ASCIIDOCTOR_EXECUTABLE NAMES asciidoctor)
@@ -175,10 +153,9 @@ function (document)
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${_source_path}/${lang}
       COMMAND ${ASCIIDOCTOR_EXECUTABLE} ${_args_ASCIIDOCTOR_OPTIONS}
       -b html5
-      -a nofooter
-      -a VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-      -a VERSION_MINOR=${PROJECT_VERSION_MINOR}
-      -a VERSION_PATCH=${PROJECT_VERSION_PATCH}
+      -a VERSION_MAJOR=${WSJTX_VERSION_MAJOR}
+      -a VERSION_MINOR=${WSJTX_VERSION_MINOR}
+      -a VERSION_PATCH=${WSJTX_VERSION_PATCH}
       -a VERSION=${wsjtx_VERSION}
       --out-file=${_html_file} ${_source_name}
       DEPENDS ${_args_DEPENDS}
@@ -205,9 +182,9 @@ function (document)
       COMMAND ${ASCIIDOCTOR_EXECUTABLE} ARGS ${_args_ASCIIDOCTOR_OPTIONS}
       -b docbook
       -a data-uri!
-      -a VERSION_MAJOR=${wsjtx_VERSION_MAJOR}
-      -a VERSION_MINOR=${wsjtx_VERSION_MINOR}
-      -a VERSION_PATCH=${wsjtx_VERSION_PATCH}${BUILD_TYPE_REVISION}
+      -a VERSION_MAJOR=${WSJTX_VERSION_MAJOR}
+      -a VERSION_MINOR=${WSJTX_VERSION_MINOR}
+      -a VERSION_PATCH=${WSJTX_VERSION_PATCH}
       -a VERSION=${wsjtx_VERSION}
       -D ${CMAKE_CURRENT_BINARY_DIR}
       -o ${_docbook_file} ${_source_name}
@@ -234,7 +211,7 @@ foreach (lang ${LANGUAGES})
     SOURCE user_guide/wsjtx-main.adoc
     LANG "${lang}"
     OUTPUT html
-    ASCIIDOCTOR_OPTIONS -d book -a data-uri -a toc=left
+    ASCIIDOCTOR_OPTIONS -d book -a data-uri -a toc=left -a max-width=1024px
     DEPENDS ${common_SRCS} ${_sources}
     )
   document(

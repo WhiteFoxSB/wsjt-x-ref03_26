@@ -1,5 +1,4 @@
-!subroutine xcor(ss,ipk,nsteps,nsym,lag1,lag2,ccf,ccf0,lagpk,flip,fdot,nrobust)
-subroutine xcor(ipk,nsteps,nsym,lag1,lag2,ccf,ccf0,lagpk,flip,fdot,nrobust)
+subroutine xcor(ss,ipk,nsteps,nsym,lag1,lag2,ccf,ccf0,lagpk,flip,fdot,nrobust)
 
 ! Computes ccf of a row of ss and the pseudo-random array pr.  Returns
 ! peak of the CCF and the lag at which peak occurs.  For JT65, the 
@@ -8,19 +7,17 @@ subroutine xcor(ipk,nsteps,nsym,lag1,lag2,ccf,ccf0,lagpk,flip,fdot,nrobust)
 
   use jt65_mod
   parameter (NHMAX=3413)           !Max length of power spectra
-  parameter (NSMAX=552)            !Max number of quarter-symbol steps
+  parameter (NSMAX=322)            !Max number of half-symbol steps
   real ss(NSMAX,NHMAX)             !2d spectrum, stepped by half-symbols
   real a(NSMAX)
-!  real ccf(-44:118)
-  real ccf(lag1:lag2)
+  real ccf(-11:540)
   data lagmin/0/                              !Silence g77 warning
-!  save
-  common/sync/ss
+  save
 
   df=12000.0/8192.
-!  dtstep=0.5/df
-  dtstep=0.25/df
+  dtstep=0.5/df
   fac=dtstep/(60.0*df)
+
   do j=1,nsteps
      ii=nint((j-nsteps/2)*fdot*fac)+ipk
      if( (ii.ge.1) .and. (ii.le.NHMAX) ) then
@@ -46,7 +43,7 @@ subroutine xcor(ipk,nsteps,nsym,lag1,lag2,ccf,ccf0,lagpk,flip,fdot,nrobust)
   do lag=lag1,lag2
      x=0.
      do i=1,nsym
-        j=4*i-3+lag
+        j=2*i-1+lag
         if(j.ge.1 .and. j.le.nsteps) x=x+a(j)*pr(i)
      enddo
      ccf(lag)=2*x                        !The 2 is for plotting scale

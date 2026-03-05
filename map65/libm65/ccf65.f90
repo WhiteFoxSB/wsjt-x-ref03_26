@@ -1,8 +1,7 @@
-subroutine ccf65(ss,nhsym,ssmax,sync1,ipol1,jpz,dt1,flipk,      &
-     syncshort,snr2,ipol2,dt2)
+subroutine ccf65(ss,nhsym,ssmax,sync1,dt1,flipk,syncshort,snr2,dt2)
 
   parameter (NFFT=512,NH=NFFT/2)
-  real ss(4,322)                   !Input: half-symbol powers, 4 pol'ns
+  real ss(322)                     !Input: half-symbol normalized powers
   real s(NFFT)                     !CCF = ss*pr
   complex cs(0:NH)                 !Complex FT of s
   real s2(NFFT)                    !CCF = ss*pr2
@@ -12,7 +11,7 @@ subroutine ccf65(ss,nhsym,ssmax,sync1,ipol1,jpz,dt1,flipk,      &
   real pr2(NFFT)                   !JT65 shorthand pattern
   complex cpr2(0:NH)               !Complex FT of pr2
   real tmp1(322)
-  real ccf(-11:54,4)
+  real ccf(-11:54)
   logical first
   integer npr(126)
   data first/.true./
@@ -48,81 +47,71 @@ subroutine ccf65(ss,nhsym,ssmax,sync1,ipol1,jpz,dt1,flipk,      &
      call four2a(cpr2,NFFT,1,-1,0)
      first=.false.
   endif
-  syncshort=0.
-  snr2=0.
 
 ! Look for JT65 sync pattern and shorthand square-wave pattern.
   ccfbest=0.
   ccfbest2=0.
-  ipol1=1
-  ipol2=1
-  do ip=1,jpz                                  !Do jpz polarizations
-     do i=1,nhsym-1
-!        s(i)=ss(ip,i)+ss(ip,i+1)
-        s(i)=min(ssmax,ss(ip,i)+ss(ip,i+1))
-     enddo
-     call pctile(s,nhsym-1,50,base)
-     s(1:nhsym-1)=s(1:nhsym-1)-base
-     s(nhsym:NFFT)=0.
-     call four2a(cs,NFFT,1,-1,0)                !Real-to-complex FFT
-     do i=0,NH
-        cs2(i)=cs(i)*conjg(cpr2(i))            !Mult by complex FFT of pr2
-        cs(i)=cs(i)*conjg(cpr(i))              !Mult by complex FFT of pr
-     enddo
-     call four2a(cs,NFFT,1,1,-1)               !Complex-to-real inv-FFT
-     call four2a(cs2,NFFT,1,1,-1)              !Complex-to-real inv-FFT
-
-     do lag=-11,54                             !Check for best JT65 sync
-        j=lag
-        if(j.lt.1) j=j+NFFT
-        ccf(lag,ip)=s(j)
-        if(abs(ccf(lag,ip)).gt.ccfbest) then
-           ccfbest=abs(ccf(lag,ip))
-           lagpk=lag
-           ipol1=ip
-           flipk=1.0
-           if(ccf(lag,ip).lt.0.0) flipk=-1.0
-        endif
-     enddo
-     
-!###  Not sure why this is ever true???  
-     if(sum(ccf).eq.0.0) return
-!###
-     do lag=-11,54                             !Check for best shorthand
-        ccf2=s2(lag+28)
-        if(ccf2.gt.ccfbest2) then
-           ccfbest2=ccf2
-           lagpk2=lag
-           ipol2=ip
-        endif
-     enddo
-     
+  do i=1,nhsym-1
+     s(i)=min(ssmax,ss(i)+ss(i+1))
+!     s(i)=ss(i)+ss(i+1)
   enddo
+
+  call pctile(s,nhsym-1,50,base)
+  s(1:nhsym-1)=s(1:nhsym-1)-base
+  s(nhsym:NFFT)=0.
+  call four2a(cs,NFFT,1,-1,0)               !Real-to-complex FFT
+  do i=0,NH
+!     cs2(i)=cs(i)*conjg(cpr2(i))            !Mult by complex FFT of pr2
+     cs(i)=cs(i)*conjg(cpr(i))              !Mult by complex FFT of pr
+  enddo
+  call four2a(cs,NFFT,1,1,-1)               !Complex-to-real inv-FFT
+!  call four2a(cs2,NFFT,1,1,-1)              !Complex-to-real inv-FFT
+
+  do lag=-11,54                             !Check for best JT65 sync
+     j=lag
+     if(j.lt.1) j=j+NFFT
+     ccf(lag)=s(j)
+!     if(abs(ccf(lag)).gt.ccfbest) then
+     if(ccf(lag).gt.ccfbest) then           !No inverted sync for use at HF
+!        ccfbest=abs(ccf(lag))
+        ccfbest=ccf(lag)
+        lagpk=lag
+        flipk=1.0
+!        if(ccf(lag).lt.0.0) flipk=-1.0
+     endif
+  enddo
+
+!  do lag=-11,54                             !Check for best shorthand
+!     ccf2=s2(lag+28)
+!     if(ccf2.gt.ccfbest2) then
+!        ccfbest2=ccf2
+!        lagpk2=lag
+!     endif
+!  enddo
 
 ! Find rms level on baseline of "ccfblue", for normalization.
-  sumccf=0.
+  sum=0.
   do lag=-11,54
-     if(abs(lag-lagpk).gt.1) sumccf=sumccf + ccf(lag,ipol1)
+     if(abs(lag-lagpk).gt.1) sum=sum + ccf(lag)
   enddo
-  base=sumccf/50.0
+  base=sum/50.0
   sq=0.
   do lag=-11,54
-     if(abs(lag-lagpk).gt.1) sq=sq + (ccf(lag,ipol1)-base)**2
+     if(abs(lag-lagpk).gt.1) sq=sq + (ccf(lag)-base)**2
   enddo
   rms=sqrt(sq/49.0)
-  sync1=-4.0
-  if(rms.gt.0.0) sync1=ccfbest/rms - 4.0
+  sync1=ccfbest/rms - 4.0
   dt1=lagpk*(2048.0/11025.0) - 2.5
 
 ! Find base level for normalizing snr2.
   do i=1,nhsym
-     tmp1(i)=ss(ipol2,i)
+     tmp1(i)=ss(i)
   enddo
   call pctile(tmp1,nhsym,40,base)
-  snr2=0.01
-  if(base.gt.0.0) snr2=0.398107*ccfbest2/base  !### empirical
-  syncshort=0.5*ccfbest2/rms - 4.0             !### better normalizer than rms?
-  dt2=2.5 + lagpk2*(2048.0/11025.0)
+  snr2=0.398107*ccfbest2/base                !### empirical
+  syncshort=0.5*ccfbest2/rms - 4.0           !### better normalizer than rms?
+!  dt2=(2.5 + lagpk2*(2048.0/11025.0))
+  dt2=0.
 
   return
 end subroutine ccf65

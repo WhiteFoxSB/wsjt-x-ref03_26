@@ -1,24 +1,29 @@
-#ifndef COUNTRIES_WORKDED_H_
-#define COUNTRIES_WORKDED_H_
+/*
+ * maintains a list of country names that have been worked
+ * VK3ACF July 2013
+ */
 
+#ifndef __COUNTRIESWORKDED_H
+#define __COUNTRIESWORKDED_H
+
+#include <QList>
 #include <QString>
+#include <QStringList>
+#include <QHash>
 
-#include "pimpl_h.hpp"
 
-class QStringList;
-
-class CountriesWorked final
+class CountriesWorked
 {
  public:
-	explicit CountriesWorked (QStringList const& countryNames);
-	~CountriesWorked ();
-
-	void add (QString const& country, QString const& band);
-	bool contains (QString const& country, QString const& band = QString {}) const;
+	void init(const QStringList countryNames);
+	void setAsWorked(const QString countryName);
+	bool getHasWorked(const QString countryName) const;
+	int getWorkedCount() const;
+	int getSize() const;
 		
  private:
-	class impl;
-	pimpl<impl> m_;
+	QHash<QString, bool> _data;
 };
 
 #endif
+

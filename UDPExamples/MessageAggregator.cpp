@@ -31,7 +31,7 @@
 // menu that allows each dock window to be hidden or revealed.
 //
 
-#include <locale>
+#include <clocale>
 #include <iostream>
 #include <exception>
 
@@ -52,9 +52,10 @@ int main (int argc, char * argv[])
   QApplication app {argc, argv};
   try
     {
-      // ensure number forms are in consistent format, do this after
-      // instantiating QApplication so that GUI has correct l18n
-      std::locale::global (std::locale::classic ());
+      setlocale (LC_NUMERIC, "C"); // ensure number forms are in
+                                   // consistent format, do this after
+                                   // instantiating QApplication so
+                                   // that GUI has correct l18n
 
       app.setApplicationName ("WSJT-X Reference UDP Message Aggregator Server");
       app.setApplicationVersion ("1.0");
@@ -62,29 +63,14 @@ int main (int argc, char * argv[])
       QObject::connect (&app, SIGNAL (lastWindowClosed ()), &app, SLOT (quit ()));
 
       {
-        QString ss;
-        auto sf = qApp->styleSheet ();
-        if (sf.size ())
+        QFile file {":/qss/default.qss"};
+        if (!file.open (QFile::ReadOnly))
           {
-            sf.remove ("file:///");
-            QFile file {sf};
-            if (!file.open (QFile::ReadOnly))
-              {
-                throw std::runtime_error {
-                  QString {"failed to open \"" + file.fileName () + "\": " + file.errorString ()}.toStdString ()};
-              }
-            ss += file.readAll ();
+            throw std::runtime_error {
+              QString {"failed to open \"" + file.fileName () + "\": " + file.errorString ()}
+              .toLocal8Bit ().constData ()};
           }
-        {
-          QFile file {":/qss/default.qss"};
-          if (!file.open (QFile::ReadOnly))
-            {
-              throw std::runtime_error {
-                QString {"failed to open \"" + file.fileName () + "\": " + file.errorString ()}.toStdString ()};
-            }
-          ss += file.readAll ();
-        }
-        app.setStyleSheet (ss);
+        app.setStyleSheet (file.readAll());
       }
 
       MessageAggregatorMainWindow window;

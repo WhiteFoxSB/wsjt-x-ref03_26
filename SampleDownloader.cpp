@@ -7,7 +7,7 @@
 #include "pimpl_impl.hpp"
 #include "SettingsGroup.hpp"
 #include "SampleDownloader/Directory.hpp"
-#include "widgets/MessageBox.hpp"
+#include "MessageBox.hpp"
 
 #include "moc_SampleDownloader.cpp"
 
@@ -88,7 +88,7 @@ SampleDownloader::impl::impl (QSettings * settings
   , directory_ {configuration, network_manager}
   , button_box_ {QDialogButtonBox::Close, Qt::Vertical}
 {
-  setWindowTitle (windowTitle () + ' ' + tr ("Download Samples"));
+  setWindowTitle (windowTitle () + ' ' + tr (title));
   resize (500, 600);
   {
     SettingsGroup g {settings_, title};
@@ -101,23 +101,23 @@ SampleDownloader::impl::impl (QSettings * settings
   setWindowTitle (QApplication::applicationName () + " - " + tr ("Download Samples"));
 
   button_box_.button (QDialogButtonBox::Close)->setDefault (true);
-  button_box_.addButton (tr ("&Abort"), QDialogButtonBox::DestructiveRole);
-  button_box_.addButton (tr ("&Refresh"), QDialogButtonBox::ResetRole);
+  button_box_.addButton ("&Abort", QDialogButtonBox::DestructiveRole);
+  button_box_.addButton ("&Refresh", QDialogButtonBox::ResetRole);
   left_layout_.addWidget (&directory_);
 
-  auto details_button = button_box_.addButton (tr ("&Details"), QDialogButtonBox::HelpRole);
+  auto details_button = button_box_.addButton ("&Details", QDialogButtonBox::HelpRole);
   details_button->setCheckable (true);
   details_widget_.hide ();
   details_layout_.setMargin (0);
-  details_layout_.addRow (tr ("Base URL for samples:"), &url_line_edit_);
-  details_layout_.addRow (tr ("Only use HTTP:"), &http_only_check_box_);
-  http_only_check_box_.setToolTip (tr ("Check this if you get SSL/TLS errors"));
+  details_layout_.addRow ("Base URL for samples:", &url_line_edit_);
+  details_layout_.addRow ("Only use HTTP:", &http_only_check_box_);
+  http_only_check_box_.setToolTip ("Check this is you get SSL/TLS errors");
   details_widget_.setLayout (&details_layout_);
 
   main_layout_.addLayout (&left_layout_, 0, 0);
   main_layout_.addWidget (&button_box_, 0, 1);
   main_layout_.addWidget (&details_widget_, 1, 0, 1, 2);
-  main_layout_.setRowStretch (0, 2);
+  main_layout_.setRowStretch (1, 2);
   setLayout (&main_layout_);
 
   connect (&button_box_, &QDialogButtonBox::clicked, this, &SampleDownloader::impl::button_clicked);

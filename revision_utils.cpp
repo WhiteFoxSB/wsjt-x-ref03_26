@@ -5,7 +5,7 @@
 #include <QCoreApplication>
 #include <QRegularExpression>
 
-#include "scs_version.h"
+#include "svnversion.h"
 
 namespace
 {
@@ -13,51 +13,51 @@ namespace
   {
     QString revision;
 
-    // try and match a number (hexadecimal allowed)
-    QRegularExpression re {R"(^[$:]\w+: (r?[\da-f]+[^$]*)\$$)"};
+    // try and match a number
+    QRegularExpression re {R"(^[$:]\w+: (\d+[^$]*)\$$)"};
     auto match = re.match (s);
     if (match.hasMatch ())
       {
-        revision = match.captured (1);
+        revision = 'r' + match.captured (1);
       }
     return revision;
   }
 }
 
-QString revision (QString const& scs_rev_string)
+QString revision (QString const& svn_rev_string)
 {
   QString result;
-  auto revision_from_scs = revision_extract_number (scs_rev_string);
+  auto revision_from_svn = revision_extract_number (svn_rev_string);
 
 #if defined (CMAKE_BUILD)
-  QString scs_info {":Rev: " SCS_VERSION_STR " $"};
+  QString svn_info {":Rev: " WSJTX_STRINGIZE (SVNVERSION) " $"};
 
-  auto revision_from_scs_info = revision_extract_number (scs_info);
-  if (!revision_from_scs_info.isEmpty ())
+  auto revision_from_svn_info = revision_extract_number (svn_info);
+  if (!revision_from_svn_info.isEmpty ())
     {
       // we managed to get the revision number from svn info etc.
-      result = revision_from_scs_info;
+      result = revision_from_svn_info;
     }
-  else if (!revision_from_scs.isEmpty ())
+  else if (!revision_from_svn.isEmpty ())
     {
       // fall back to revision passed in if any
-      result = revision_from_scs;
+      result = revision_from_svn;
     }
   else
     {
       // match anything
       QRegularExpression re {R"(^[$:]\w+: ([^$]*)\$$)"};
-      auto match = re.match (scs_info);
+      auto match = re.match (svn_info);
       if (match.hasMatch ())
         {
           result = match.captured (1);
         }
     }
 #else
-  if (!revision_from_scs.isEmpty ())
+  if (!revision_from_svn.isEmpty ())
     {
       // not CMake build so all we have is revision passed
-      result = revision_from_scs;
+      result = revision_from_svn;
     }
 #endif
   return result.trimmed ();
@@ -66,10 +66,14 @@ QString revision (QString const& scs_rev_string)
 QString version (bool include_patch)
 {
 #if defined (CMAKE_BUILD)
-  QString v {TO_STRING__ (PROJECT_VERSION_MAJOR) "." TO_STRING__ (PROJECT_VERSION_MINOR)};
+  QString v {WSJTX_STRINGIZE (WSJTX_VERSION_MAJOR) "." WSJTX_STRINGIZE (WSJTX_VERSION_MINOR)};
   if (include_patch)
     {
-      v += "." TO_STRING__ (PROJECT_VERSION_PATCH) + QString {BUILD_TYPE_REVISION};
+      v += "." WSJTX_STRINGIZE (WSJTX_VERSION_PATCH)
+# if defined (WSJTX_RC)
+        + "-rc" WSJTX_STRINGIZE (WSJTX_RC)
+# endif
+        ;
     }
 #else
   QString v {"Not for Release"};
@@ -80,5 +84,5 @@ QString version (bool include_patch)
 QString program_title (QString const& revision)
 {
   QString id {QCoreApplication::applicationName () + "   v" + QCoreApplication::applicationVersion ()};
-  return id + " " + revision + "  by K1JT et al.";
+  return id + " " + revision + "  by K1JT";
 }
