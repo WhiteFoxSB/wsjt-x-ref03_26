@@ -129,26 +129,40 @@ CMAKE_DEPENDENT_OPTION (WSJT_INCLUDE_KVASD "Include kvasd in the package." OFF
 #
 # install locations
 #
+set (BIN_DESTINATION bin)
+set (LIB_DESTINATION lib)
+set (SHARE_DESTINATION share)
+set (DOC_DESTINATION doc/${CMAKE_PROJECT_NAME})
+set (DATA_DESTINATION ${CMAKE_PROJECT_NAME})
+set (MANPAGE_DESTINATION ${SHARE_DESTINATION})
+set (PLUGIN_DESTINATION lib/plugins)
+set (QT_CONF_DESTINATION bin)
+
+if (WIN32)
+  set (SHARE_DESTINATION bin)
+  set (DOC_DESTINATION doc)
+  set (DATA_DESTINATION data)
+  set (PLUGIN_DESTINATION plugins)
+endif (WIN32)
 
 if (APPLE)
-  set (CMAKE_INSTALL_BINDIR ${CMAKE_PROJECT_NAME}.app/Contents/MacOS)
-  set (CMAKE_INSTALL_DATAROOTDIR ${CMAKE_PROJECT_NAME}.app/Contents/Resources)
-endif ()
+  set (BIN_DESTINATION ${CMAKE_PROJECT_NAME}.app/Contents/MacOS)
+  set (SHARE_DESTINATION ${CMAKE_PROJECT_NAME}.app/Contents/Resources)
+  set (MANPAGE_DESTINATION ${CMAKE_PROJECT_NAME}.app/Contents/Resources)
+  set (DOC_DESTINATION doc)
+  set (DATA_DESTINATION data)
+  set (PLUGIN_DESTINATION ${CMAKE_PROJECT_NAME}.app/Contents/PlugIns)
+  set (QT_CONF_DESTINATION ${CMAKE_PROJECT_NAME}.app/Contents/Resources)
+endif (APPLE)
 
-include (GNUInstallDirs)
-
-set (PLUGIN_DESTINATION ${CMAKE_INSTALL_LIBDIR}/plugins)
-set (QT_CONF_DESTINATION ${CMAKE_INSTALL_BINDIR})
-if (WIN32)
-  set (PLUGIN_DESTINATION plugins)
-elseif (APPLE)
-  set (PLUGIN_DESTINATION ${CMAKE_INSTALL_BINDIR}/../PlugIns)
-  set (QT_CONF_DESTINATION ${CMAKE_INSTALL_DATAROOTDIR})
-endif ()
-
+set (WSJT_BIN_DESTINATION ${BIN_DESTINATION} CACHE PATH "Path for executables")
+set (WSJT_LIB_DESTINATION ${LIB_DESTINATION} CACHE PATH "Path for libraries")
+set (WSJT_SHARE_DESTINATION ${SHARE_DESTINATION} CACHE PATH "Path for shared content")
+set (WSJT_DOC_DESTINATION ${DOC_DESTINATION} CACHE PATH "Path for documentation")
+set (WSJT_DATA_DESTINATION ${DATA_DESTINATION} CACHE PATH "Path for shared RO data")
+set (WSJT_MANPAGE_DESTINATION ${MANPAGE_DESTINATION} CACHE PATH "Path for manpages")
 set (WSJT_PLUGIN_DESTINATION ${PLUGIN_DESTINATION} CACHE PATH "Path for plugins")
 set (WSJT_QT_CONF_DESTINATION ${QT_CONF_DESTINATION} CACHE PATH "Path for the qt.conf file")
-
 
 #
 # Project sources
@@ -1009,9 +1023,9 @@ if (${OPENMP_FOUND} OR APPLE)
     # compilers so  we have to manually  set the correct flags  to get
     # OpenMP support in jt9.
     target_compile_options (wsjt_fort_omp
-      PRIVATE
-      $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp>   # assumes GNU style Fortran compiler
-      )
+        PRIVATE
+        $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp> # assumes GNU style Fortran compiler
+        )
   endif (APPLE)
 endif (${OPENMP_FOUND} OR APPLE)
 
@@ -1057,9 +1071,42 @@ target_link_libraries (qra64code wsjt_fort wsjt_cxx)
 add_executable (jt9code lib/jt9code.f90 wsjtx.rc)
 target_link_libraries (jt9code wsjt_fort wsjt_cxx)
 
-add_executable (wsprcode lib/wsprcode/wsprcode.f90 lib/wsprcode/nhash.c
-	       wsjtx.rc)
-target_link_libraries (wsprcode wsjt_fort wsjt_cxx)
+add_executable (wsprd ${wsprd_CSRCS})
+target_include_directories (wsprd PRIVATE ${FFTW3_INCLUDE_DIRS})
+target_link_libraries (wsprd ${FFTW3_LIBRARIES})
+
+add_executable (wsprsim ${wsprsim_CSRCS})
+
+add_executable (jt4code lib/jt4code.f90 wsjtx.rc)
+target_link_libraries (jt4code wsjt_fort wsjt_cxx)
+
+add_executable (jt9 lib/jt9.f90 lib/jt9a.f90 lib/jt9b.f90 lib/jt9c.f90 ${jt9_CXXSRCS} wsjtx.rc)
+if (${OPENMP_FOUND} OR APPLE)
+  if (APPLE)
+    # On  Mac  we don't  have  working  OpenMP  support in  the  C/C++
+    # compilers so we  have to manually set the  correct linking flags
+    # and libraries to get OpenMP support in jt9.
+    set_target_properties (jt9
+      PROPERTIES
+      Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fortran_modules_omp
+      LINK_LIBRARIES "gomp;gcc_s.1" # assume GNU libgcc OpenMP
+      )
+    target_compile_options (jt9
+        PRIVATE
+        $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp>    # assumes GNU style Fortran compiler
+        )
+  else (APPLE)
+    set_target_properties (jt9
+      PROPERTIES
+      COMPILE_FLAGS "${OpenMP_C_FLAGS}"
+      LINK_FLAGS "${OpenMP_C_FLAGS}"
+      Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fortran_modules_omp
+      )
+  endif (APPLE)
+  target_link_libraries (jt9 wsjt_fort_omp wsjt_cxx ${FFTW3_LIBRARIES} Qt5::Core)
+else (${OPENMP_FOUND} OR APPLE)
+  target_link_libraries (jt9 wsjt_fort wsjt_cxx ${FFTW3_LIBRARIES} Qt5::Core)
+endif (${OPENMP_FOUND} OR APPLE)
 
 # build the main application
 add_executable (wsjtx MACOSX_BUNDLE
@@ -1307,7 +1354,7 @@ if (NOT is_debug_build)
       )
 
     # if a system Qt is used (e.g. installed in /usr/lib/), it will not be included in the installation
-    set (fixup_exe "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/${CMAKE_PROJECT_NAME}${CMAKE_EXECUTABLE_SUFFIX}")
+    set (fixup_exe "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${WSJT_BIN_DESTINATION}/${CMAKE_PROJECT_NAME}${CMAKE_EXECUTABLE_SUFFIX}")
 
     #get_filename_component (hamlib_lib_dir ${hamlib_LIBRARIES} PATH)
 
@@ -1404,16 +1451,15 @@ if (NOT is_debug_build)
     list (APPEND fixup_library_dirs ${hamlib_LIBRARY_DIRS})
 
     install (CODE "
-     file (GLOB_RECURSE QTPLUGINS
-       \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${WSJT_PLUGIN_DESTINATION}/*${CMAKE_SHARED_LIBRARY_SUFFIX}\")
-     include (BundleUtilities)
-     set (BU_CHMOD_BUNDLE_ITEMS ON)
-     set (gp_tool ${gp_tool})
-     # canonicalize path in install context
-     get_filename_component (the_exe ${fixup_exe} REALPATH)
-     message (STATUS \"fixup_exe: \${the_exe}\")
-     fixup_bundle (\"\${the_exe}\" \"\${QTPLUGINS}\" \"${fixup_library_dirs}\")
-   "
+        get_filename_component (the_path \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${WSJT_PLUGIN_DESTINATION}\" REALPATH)
+        file (GLOB_RECURSE QTPLUGINS \"\${the_path}/*${CMAKE_SHARED_LIBRARY_SUFFIX}\")
+        set (CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/CMake/Modules ${CMAKE_MODULE_PATH})
+        include (BundleUtilities)
+        set (BU_CHMOD_BUNDLE_ITEMS ON)
+        set (gp_tool ${gp_tool})
+        # canonicalize path in install context
+        get_filename_component (the_exe ${fixup_exe} REALPATH)
+        fixup_bundle (\"\${the_exe}\" \"\${QTPLUGINS}\" \"${fixup_library_dirs}\")"
       #COMPONENT runtime
       )
   endif (APPLE OR WIN32)

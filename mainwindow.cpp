@@ -3293,9 +3293,128 @@ void MainWindow::transmitDisplay (bool transmitting)
       ui->cbPlus2kHz->setEnabled (!transmitting || m_config.tx_QSY_allowed ());
 
       // the following are always disallowed in transmit
-      ui->menuMode->setEnabled (!transmitting);
-      ui->bandComboBox->setEnabled (!transmitting);
-      if (!transmitting)
+    ui->menuMode->setEnabled (!transmitting);
+    ui->bandComboBox->setEnabled (!transmitting);
+      if (!transmitting) {
+        if ("JT9+JT65" == m_mode) {
+              // allow mode switch in Rx when in dual mode
+          ui->pbTxMode->setEnabled (true);
+        }
+      } else {
+        ui->pbTxMode->setEnabled (false);
+      }
+  }
+}
+
+void MainWindow::on_FTol_combo_box_currentIndexChanged (QString const& text)
+{
+  m_wideGraph->setTol (text.toInt ());
+}
+
+void MainWindow::on_sbDT_valueChanged(double x)
+{
+  m_DTtol=x;
+}
+
+void::MainWindow::VHF_controls_visible(bool b)
+{
+  ui->VHFControls_widget->setVisible (b);
+}
+
+void::MainWindow::VHF_features_enabled(bool b)
+{
+  if(!b and (ui->actionInclude_averaging->isChecked() or
+             ui->actionInclude_correlation->isChecked())) {
+    on_actionDeepestDecode_triggered();
+  }
+  ui->actionInclude_averaging->setEnabled(b);
+  ui->actionInclude_correlation->setEnabled(b);
+  ui->actionMessage_averaging->setEnabled(b);
+  if(!b and m_msgAvgWidget!=NULL) {
+    if(m_msgAvgWidget->isVisible()) m_msgAvgWidget->close();
+  }
+}
+
+void MainWindow::on_cbEME_toggled(bool b)
+{
+  m_bEME=b;
+}
+
+void MainWindow::on_sbMinW_valueChanged(int n)
+{
+  m_MinW=qMin(n,m_nSubMode);
+  ui->sbMinW->setValue(m_MinW);
+}
+
+void MainWindow::on_sbSubmode_valueChanged(int n)
+{
+  m_nSubMode=n;
+  m_wideGraph->setSubMode(m_nSubMode);
+  ui->sbMinW->setMaximum(m_nSubMode);
+  QString t1=(QString)QChar(short(m_nSubMode+65));
+  mode_label->setText(m_mode + " " + t1);
+}
+
+void MainWindow::on_cbShMsgs_toggled(bool b)
+{
+  ui->cbTx6->setEnabled(b);
+  m_bShMsgs=b;
+  int itone0=itone[0];
+  int ntx=m_ntx;
+  genStdMsgs(m_rpt);
+  itone[0]=itone0;
+  if(ntx==1) ui->txrb1->setChecked(true);
+  if(ntx==2) ui->txrb2->setChecked(true);
+  if(ntx==3) ui->txrb3->setChecked(true);
+  if(ntx==4) ui->txrb4->setChecked(true);
+  if(ntx==5) ui->txrb5->setChecked(true);
+  if(ntx==6) ui->txrb6->setChecked(true);
+}
+
+void MainWindow::on_cbTx6_toggled(bool b)
+{
+  QString t;
+  if(b) {
+    t="@1250  (SEND MSGS)";
+  } else {
+    t="@1000  (TUNE)";
+  }
+  ui->tx6->setText(t);
+}
+
+// Takes a decoded CQ line and sets it up for reply
+void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text)
+{
+  if (!m_config.accept_udp_requests ())
+    {
+      return;
+    }
+
+  auto decode_parts = message_text.split (' ', QString::SkipEmptyParts);
+
+  if (decode_parts.contains ("CQ") || decode_parts.contains ("QRZ"))
+    {
+      // a message we are willing to accept
+      QString format_string {"%1 %2 %3 %4 %5 %6"};
+      auto cqtext = format_string.arg (time.toString ("hhmm"))
+                                                    .arg (snr, 3)
+                                                    .arg (delta_time, 4, 'f', 1)
+                                                    .arg (delta_frequency, 4)
+                                                    .arg (mode)
+                                                    .arg (message_text);
+      auto messages = ui->decodedTextBrowser->toPlainText ();
+      auto position = messages.lastIndexOf (cqtext);
+      if (position < 0)
+        {
+          // try again with with -0.0 delta time
+          position = messages.lastIndexOf (format_string.arg (time.toString ("hhmm"))
+                                           .arg (snr, 3)
+                                           .arg ('-' + QString::number (delta_time, 'f', 1), 4)
+                                           .arg (delta_frequency, 4)
+                                           .arg (mode)
+                                           .arg (message_text));
+        }
+      if (position >= 0)
         {
           if ("JT9+JT65" == m_mode)
             {
@@ -3308,4 +3427,387 @@ void MainWindow::transmitDisplay (bool transmitting)
           ui->pbTxMode->setEnabled (false);
         }
     }
+  else
+    {
+      qDebug () << "rejecting UDP request to reply as decode is not a CQ or QRZ";
+    }
+}
+
+void MainWindow::replayDecodes ()
+{
+  // we accept this request even if the setting to accept UDP requests
+  // is not checked
+
+  // attempt to parse the decoded text
+  Q_FOREACH (auto const& message, ui->decodedTextBrowser->toPlainText ().split ('\n', QString::SkipEmptyParts))
+    {
+      if (message.size() >= 4 && message.left (4) != "----")
+        {
+          auto const& parts = message.split (' ', QString::SkipEmptyParts);
+          if (parts.size () >= 5 && parts[3].contains ('.')) // WSPR
+            {
+              postWSPRDecode (false, parts);
+            }
+          else
+            {
+              auto eom_pos = message.indexOf (' ', 35);
+              // we always want at least the characters to position 35
+              if (eom_pos < 35)
+                {
+                  eom_pos = message.size () - 1;
+                }
+              postDecode (false, message.left (eom_pos + 1));
+            }
+        }
+    }
+  statusChanged ();
+}
+
+void MainWindow::postDecode (bool is_new, QString const& message)
+{
+  auto const& decode = message.trimmed ();
+  auto const& parts = decode.left (21).split (' ', QString::SkipEmptyParts);
+  if (parts.size () >= 5)
+    {
+      m_messageClient->decode (is_new, QTime::fromString (parts[0], "hhmm"), parts[1].toInt ()
+                               , parts[2].toFloat (), parts[3].toUInt (), parts[4], decode.mid (21));
+    }
+}
+
+void MainWindow::postWSPRDecode (bool is_new, QStringList parts)
+{
+  if (parts.size () < 8)
+    {
+      parts.insert (6, "");
+    }
+  m_messageClient->WSPR_decode (is_new, QTime::fromString (parts[0], "hhmm"), parts[1].toInt ()
+                                , parts[2].toFloat (), Radio::frequency (parts[3].toFloat (), 6)
+                                , parts[4].toInt (), parts[5].remove ("&lt;").remove ("&gt;")
+                                , parts[6], parts[7].toInt ());
+}
+
+void MainWindow::networkError (QString const& e)
+{
+  if (QMessageBox::Retry == QMessageBox::warning (this, tr ("Network Error")
+                                                  , tr ("Error: %1\nUDP server %2:%3")
+                                                  .arg (e)
+                                                  .arg (m_config.udp_server_name ())
+                                                  .arg (m_config.udp_server_port ())
+                                                  , QMessageBox::Cancel | QMessageBox::Retry, QMessageBox::Cancel))
+    {
+      // retry server lookup
+      m_messageClient->set_server (m_config.udp_server_name ());
+    }
+}
+
+void MainWindow::on_syncSpinBox_valueChanged(int n)
+{
+  m_minSync=n;
+}
+
+void MainWindow::p1ReadFromStderr()                        //p1readFromStderr
+{
+  QByteArray t=p1.readAllStandardError();
+  msgBox(t);
+}
+
+void MainWindow::p1Error (QProcess::ProcessError e)
+{
+  if(!m_killAll) {
+    msgBox("Error starting or running\n" + m_appDir + "/wsprd");
+    qDebug() << e;                           // silence compiler warning
+    exit(1);
+  }
+}
+
+void MainWindow::p1ReadFromStdout()                        //p1readFromStdout
+{
+  QString t1;
+  while(p1.canReadLine()) {
+    QString t(p1.readLine());
+    if(t.indexOf("<DecodeFinished>") >= 0) {
+      m_bdecoded = m_nWSPRdecodes > 0;
+      if(!m_diskData) {
+        WSPR_history(m_dialFreqRxWSPR, m_nWSPRdecodes);
+        if(m_nWSPRdecodes==0 and ui->band_hopping_group_box->isChecked()) {
+          t = " Receiving " + m_mode + " ----------------------- " +
+              m_config.bands ()->find (m_dialFreqRxWSPR);
+          t=WSPR_hhmm(-60) + ' ' + t.rightJustified (66, '-');
+          ui->decodedTextBrowser->appendText(t);
+        }
+        killFileTimer->start (45*1000); //Kill in 45s
+      }
+      m_nWSPRdecodes=0;
+      ui->DecodeButton->setChecked (false);
+      if(m_uploadSpots) {
+        float x=qrand()/((double)RAND_MAX + 1.0);
+        int msdelay=20000*x;
+        uploadTimer->start(msdelay);                         //Upload delay
+      } else {
+        QFile f(QDir::toNativeSeparators(m_dataDir.absolutePath()) + "/wspr_spots.txt");
+        if(f.exists()) f.remove();
+      }
+      m_RxLog=0;
+      m_startAnother=m_loopall;
+      m_blankLine=true;
+      m_messageClient->status_update (m_dialFreq, m_mode, m_hisCall,
+                                      QString::number (ui->rptSpinBox->value ()),
+                                      m_modeTx, ui->autoButton->isChecked (),
+                                      m_transmitting, (m_decoderBusy = false));
+    } else {
+
+      int n=t.length();
+      t=t.mid(0,n-2) + "                                                  ";
+      t.remove(QRegExp("\\s+$"));
+      QStringList rxFields = t.split(QRegExp("\\s+"));
+      QString rxLine;
+      QString grid="";
+      if ( rxFields.count() == 8 ) {
+          rxLine = QString("%1 %2 %3 %4 %5   %6  %7  %8")
+                  .arg(rxFields.at(0), 4)
+                  .arg(rxFields.at(1), 4)
+                  .arg(rxFields.at(2), 5)
+                  .arg(rxFields.at(3), 11)
+                  .arg(rxFields.at(4), 4)
+                  .arg(rxFields.at(5).leftJustified (12).replace ('<', "&lt;").replace ('>', "&gt;"))
+                  .arg(rxFields.at(6), -6)
+                  .arg(rxFields.at(7), 3);
+          postWSPRDecode (true, rxFields);
+          grid = rxFields.at(6);
+      } else if ( rxFields.count() == 7 ) { // Type 2 message
+          rxLine = QString("%1 %2 %3 %4 %5   %6  %7  %8")
+                  .arg(rxFields.at(0), 4)
+                  .arg(rxFields.at(1), 4)
+                  .arg(rxFields.at(2), 5)
+                  .arg(rxFields.at(3), 11)
+                  .arg(rxFields.at(4), 4)
+                  .arg(rxFields.at(5).leftJustified (12).replace ('<', "&lt;").replace ('>', "&gt;"))
+                  .arg("", -6)
+                  .arg(rxFields.at(6), 3);
+          postWSPRDecode (true, rxFields);
+      } else {
+          rxLine = t;
+      }
+      if(grid!="") {
+        double utch=0.0;
+        int nAz,nEl,nDmiles,nDkm,nHotAz,nHotABetter;
+        azdist_(const_cast <char *> (m_config.my_grid ().toLatin1().constData()),
+                const_cast <char *> (grid.toLatin1().constData()),&utch,
+                &nAz,&nEl,&nDmiles,&nDkm,&nHotAz,&nHotABetter,6,6);
+        QString t1;
+        if(m_config.miles()) {
+          t1.sprintf("%7d",nDmiles);
+        } else {
+          t1.sprintf("%7d",nDkm);
+        }
+        rxLine += t1;
+      }
+
+      if (m_config.insert_blank () && m_blankLine) {
+        QString band;
+        Frequency f=1000000.0*rxFields.at(3).toDouble()+0.5;
+        band = ' ' + m_config.bands ()->find (f);
+        ui->decodedTextBrowser->appendText(band.rightJustified (71, '-'));
+        m_blankLine = false;
+      }
+
+//      ui->decodedTextBrowser->appendText(t);
+      m_nWSPRdecodes += 1;
+      ui->decodedTextBrowser->appendText(rxLine);
+    }
+  }
+}
+
+QString MainWindow::WSPR_hhmm(int n)
+{
+  QDateTime t=QDateTime::currentDateTimeUtc().addSecs(n);
+  int m=t.toString("hhmm").toInt()/2;
+  QString t1;
+  t1.sprintf("%04d",2*m);
+  return t1;
+}
+
+void MainWindow::WSPR_history(Frequency dialFreq, int ndecodes)
+{
+  QDateTime t=QDateTime::currentDateTimeUtc().addSecs(-60);
+  QString t1=t.toString("yyMMdd");
+  QString t2=WSPR_hhmm(-60);
+  QString t3;
+  t3.sprintf("%13.6f",0.000001*dialFreq);
+  if(ndecodes<0) {
+    t1=t1 + " " + t2 + t3 + "  T";
+  } else {
+    QString t4;
+    t4.sprintf("%4d",ndecodes);
+    t1=t1 + " " + t2 + t3 + "  R" + t4;
+  }
+  QFile f {m_dataDir.absoluteFilePath ("WSPR_history.txt")};
+  if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append)) {
+    QTextStream out(&f);
+    out << t1 << endl;
+    f.close();
+  } else {
+    msgBox("Cannot open \"" + f.fileName () + "\" for append:" + f.errorString ());
+  }
+}
+
+
+void MainWindow::uploadSpots()
+{
+  if(m_diskData) return;
+  if(m_uploading) {
+    qDebug() << "Previous upload has not completed, spots were lost";
+    wsprNet->abortOutstandingRequests ();
+    m_uploading = false;
+  }
+  QString rfreq = QString("%1").arg(0.000001*(m_dialFreqRxWSPR + 1500), 0, 'f', 6);
+  QString tfreq = QString("%1").arg(0.000001*(m_dialFreqRxWSPR +
+                        ui->TxFreqSpinBox->value()), 0, 'f', 6);
+  wsprNet->upload(m_config.my_callsign(), m_config.my_grid(), rfreq, tfreq,
+                  m_mode, QString::number(ui->autoButton->isChecked() ? m_pctx : 0),
+                  QString::number(m_dBm), version(),
+                  QDir::toNativeSeparators(m_dataDir.absolutePath()) + "/wspr_spots.txt");
+  m_uploading = true;
+}
+
+void MainWindow::uploadResponse(QString response)
+{
+  if (response == "done") {
+    m_uploading=false;
+  } else if (response == "Upload Failed") {
+    m_uploading=false;
+  } else {
+    qDebug () << "WSPRnet.org status:" << response;
+  }
+}
+
+
+void MainWindow::p3ReadFromStdout()                        //p3readFromStdout
+{
+  QByteArray t=p3.readAllStandardOutput();
+  if(t.length()>0) {
+    msgBox("user_hardware stdout:\n\n"+t+"\n"+m_cmnd);
+  }
+}
+
+void MainWindow::p3ReadFromStderr()                        //p3readFromStderr
+{
+  QByteArray t=p3.readAllStandardError();
+  if(t.length()>0) {
+    msgBox("user_hardware stderr:\n\n"+t+"\n"+m_cmnd);
+  }
+}
+
+void MainWindow::p3Error(QProcess::ProcessError e)                                     //p3rror
+{
+  msgBox("Error attempting to run user_hardware.\n\n"+m_cmnd);
+  qDebug() << e;                           // silence compiler warning
+}
+
+
+void MainWindow::on_TxPowerComboBox_currentIndexChanged(const QString &arg1)
+{
+  int i1=arg1.indexOf(" ");
+  m_dBm=arg1.mid(0,i1).toInt();
+}
+
+void MainWindow::on_sbTxPercent_valueChanged(int n)
+{
+  m_pctx=n;
+  if(m_pctx>0) {
+    ui->pbTxNext->setEnabled(true);
+  } else {
+    m_txNext=false;
+    ui->pbTxNext->setChecked(false);
+    ui->pbTxNext->setEnabled(false);
+  }
+}
+
+void MainWindow::on_cbUploadWSPR_Spots_toggled(bool b)
+{
+  m_uploadSpots=b;
+  if(m_uploadSpots) ui->cbUploadWSPR_Spots->setStyleSheet("");
+  if(!m_uploadSpots) ui->cbUploadWSPR_Spots->setStyleSheet(
+        "QCheckBox{background-color: yellow}");
+}
+
+void MainWindow::on_WSPRfreqSpinBox_valueChanged(int n)
+{
+  ui->TxFreqSpinBox->setValue(n);
+}
+
+void MainWindow::on_pbTxNext_clicked(bool b)
+{
+  m_txNext=b;
+}
+
+void MainWindow::WSPR_scheduling ()
+{
+  m_WSPR_tx_next = false;
+  if (ui->band_hopping_group_box->isChecked ()) {
+    // qDebug () << "hop data: period:" << hop_data.period_name_
+    // << "frequencies index:" << hop_data.frequencies_index_
+    // << "tune:" << hop_data.tune_required_
+    // << "tx:" << hop_data.tx_next_;
+    auto hop_data = m_WSPR_band_hopping.next_hop (m_auto);
+    m_WSPR_tx_next = hop_data.tx_next_;
+    if (hop_data.frequencies_index_ >= 0) { // new band
+      ui->bandComboBox->setCurrentIndex (hop_data.frequencies_index_);
+      on_bandComboBox_activated (hop_data.frequencies_index_);
+      m_cmnd.clear ();
+      QStringList prefixes {".bat", ".cmd", ".exe", ""};
+      for (auto const& prefix : prefixes)
+        {
+          auto const& path = m_appDir + "/user_hardware" + prefix;
+          QFile f {path};
+          if (f.exists ()) {
+            m_cmnd = QDir::toNativeSeparators (f.fileName ()) + ' ' +
+              m_config.bands ()->find (m_dialFreq).remove ('m');
+          }
+        }
+      if(m_cmnd!="") p3.start(m_cmnd);     // Execute user's hardware controller
+
+      // Produce a short tuneup signal
+      m_tuneup = false;
+      if (hop_data.tune_required_) {
+        m_tuneup = true;
+        on_tuneButton_clicked (true);
+        tuneATU_Timer->start (2500);
+      }
+    }
+
+    // Display grayline status
+    auto_tx_label->setText (hop_data.period_name_);
+  }
+  else {
+    m_WSPR_tx_next = m_WSPR_band_hopping.next_is_tx ();
+  }
+}
+
+void MainWindow::DopplerTracking_toggled (bool enabled)
+{
+  if (!enabled) {
+    // do one astro update and last adjustment
+    astroCalculations (QDateTime::currentDateTimeUtc(), true);
+  }
+}
+
+void MainWindow::astroCalculations (QDateTime const& time, bool adjust) {
+  if (m_astroWidget) {
+    auto astro_correction = m_astroWidget->astroUpdate(time, m_config.my_grid (), m_hisGrid
+                                                       , m_dialFreq, "Echo" == m_mode, m_transmitting);
+    if (adjust && !m_bSimplex        // only adjust frequency if
+                                     // requested and allowed by mode
+        && m_dialFreq >= 50000000) { // and above 50MHz
+      if(m_transmitting) {
+        m_dialFreqTx = m_freqNominal + astro_correction;
+        ui->labDialFreq->setText (Radio::pretty_frequency_MHz_string (m_dialFreqTx));
+        Q_EMIT m_config.transceiver_tx_frequency (m_dialFreqTx);
+      } else {
+        m_dialFreq = m_freqNominal + astro_correction;
+        ui->labDialFreq->setText (Radio::pretty_frequency_MHz_string (m_dialFreq));
+        Q_EMIT m_config.transceiver_frequency(m_dialFreq);
+      }
+    }
+  }
 }

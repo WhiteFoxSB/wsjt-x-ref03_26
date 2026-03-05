@@ -60,14 +60,16 @@ void MessageAveraging::closeEvent (QCloseEvent * e)
 
 void MessageAveraging::read_settings ()
 {
-  SettingsGroup group {settings_, "MessageAveraging"};
+  settings_->beginGroup ("MessageAveraging");
   restoreGeometry (settings_->value ("window/geometry").toByteArray ());
+  settings_->endGroup ();
 }
 
 void MessageAveraging::write_settings ()
 {
-  SettingsGroup group {settings_, "MessageAveraging"};
+  settings_->beginGroup ("MessageAveraging");
   settings_->setValue ("window/geometry", saveGeometry ());
+  settings_->endGroup ();
 }
 
 void MessageAveraging::displayAvg(QString const& t)

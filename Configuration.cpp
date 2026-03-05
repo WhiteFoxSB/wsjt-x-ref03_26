@@ -1191,8 +1191,8 @@ void Configuration::impl::read_settings ()
   SettingsGroup g {settings_, "Configuration"};
   restoreGeometry (settings_->value ("window/geometry").toByteArray ());
 
-  my_callsign_ = settings_->value ("MyCall", QString {}).toString ();
-  my_grid_ = settings_->value ("MyGrid", QString {}).toString ();
+  my_callsign_ = settings_->value ("MyCall", "").toString ();
+  my_grid_ = settings_->value ("MyGrid", "").toString ();
   next_color_CQ_ = color_CQ_ = settings_->value("colorCQ","#66ff66").toString();
   next_color_MyCall_ = color_MyCall_ = settings_->value("colorMyCall","#ff6666").toString();
   next_color_TxMsg_ = color_TxMsg_ = settings_->value("colorTxMsg","#ffff00").toString();
