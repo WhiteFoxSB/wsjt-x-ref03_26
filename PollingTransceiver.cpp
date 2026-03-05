@@ -6,16 +6,13 @@
 #include <QString>
 #include <QTimer>
 
-#include "moc_PollingTransceiver.cpp"
-
 namespace
 {
   unsigned const polls_to_stabilize {3};
 }
 
-PollingTransceiver::PollingTransceiver (int poll_interval, QObject * parent)
-  : TransceiverBase {parent}
-  , interval_ {poll_interval * 1000}
+PollingTransceiver::PollingTransceiver (int poll_interval)
+  : interval_ {poll_interval * 1000}
   , poll_timer_ {nullptr}
   , retries_ {0}
 {
@@ -27,18 +24,11 @@ void PollingTransceiver::start_timer ()
     {
       if (!poll_timer_)
         {
-          poll_timer_ = new QTimer {this}; // pass ownership to
-                                           // QObject which handles
-                                           // destruction for us
+          poll_timer_ = new QTimer {this}; // pass ownership to QObject which handles destruction for us
 
-          connect (poll_timer_, &QTimer::timeout, this,
-                   &PollingTransceiver::handle_timeout);
+          connect (poll_timer_, &QTimer::timeout, this, &PollingTransceiver::handle_timeout);
         }
       poll_timer_->start (interval_);
-    }
-  else
-    {
-      stop_timer ();
     }
 }
 
@@ -114,8 +104,7 @@ void PollingTransceiver::do_post_ptt (bool p)
     {
       // update expected state with new PTT and set poll count
       next_state_.ptt (p);
-      retries_ = polls_to_stabilize;
-      //retries_ = 0;             // fast feedback on PTT
+      retries_ = 0;             // fast feedback on PTT
     }
 }
 
@@ -162,7 +151,7 @@ void PollingTransceiver::do_sync (bool force_signal, bool no_poll)
       retries_ = 0;
       next_state_ = state ();
       last_signalled_state_ = state ();
-      update_complete (true);
+      update_complete ();
     }
 }
 
@@ -174,7 +163,7 @@ void PollingTransceiver::handle_timeout ()
   // inform our parent of the failure via the offline() message
   try
     {
-      do_sync ();
+      do_sync (false);
     }
   catch (std::exception const& e)
     {

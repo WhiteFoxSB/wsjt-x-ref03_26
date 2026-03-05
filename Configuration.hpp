@@ -270,7 +270,7 @@ private:
   pimpl<impl> m_;
 };
 
-#if QT_VERSION < 0x050500
+
 Q_DECLARE_METATYPE (Configuration::DataMode);
 Q_DECLARE_METATYPE (Configuration::Type2MsgGen);
 #endif

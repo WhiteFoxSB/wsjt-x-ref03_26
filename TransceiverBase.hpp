@@ -61,10 +61,7 @@ class TransceiverBase
   Q_OBJECT;
 
 protected:
-  TransceiverBase (QObject * parent)
-    : Transceiver {parent}
-    , last_sequence_number_ {0}
-  {}
+  TransceiverBase () = default;
 
 public:
   //
@@ -103,8 +100,8 @@ protected:
   virtual void do_frequency (Frequency, MODE, bool no_ignore) = 0;
   virtual void do_post_frequency (Frequency, MODE) {}
 
-  virtual void do_tx_frequency (Frequency, MODE, bool no_ignore) = 0;
-  virtual void do_post_tx_frequency (Frequency, MODE) {}
+  virtual void do_tx_frequency (Frequency tx = 0u, bool rationalise_mode = false) = 0;
+  virtual void do_post_tx_frequency (Frequency = 0u, bool /* rationalise_mode */ = false) {}
 
   virtual void do_mode (MODE) = 0;
   virtual void do_post_mode (MODE) {}
@@ -129,42 +126,26 @@ protected:
   // sub class may asynchronously take the rig offline by calling this
   void offline (QString const& reason);
 
+  // and query state with this one
+  TransceiverState const& state () const {return state_;}
+
 private:
-  void startup ();
-  void shutdown ();
-  bool maybe_low_resolution (Frequency low_res, Frequency high_res);
+  Q_SLOT void updated ();
 
-  // use this convenience class to notify in update methods
-  class may_update
-  {
-  public:
-    explicit may_update (TransceiverBase * self, bool force_signal = false)
-      : self_ {self}
-      , force_signal_ {force_signal}
-    {}
-    ~may_update () {self_->update_complete (force_signal_);}
-  private:
-    TransceiverBase * self_;
-    bool force_signal_;
-  };
-
-  TransceiverState requested_;
-  TransceiverState actual_;
-  TransceiverState last_;
-  unsigned last_sequence_number_;    // from set state operation
+  TransceiverState state_;
 };
 
 // some trace macros
 #if WSJT_TRACE_CAT
-#define TRACE_CAT(FAC, MSG) qDebug () << QString {"%1::%2:"}.arg ((FAC)).arg (__func__) << MSG
+#define TRACE_CAT(MSG) qDebug () << __PRETTY_FUNCTION__ << MSG
 #else
-#define TRACE_CAT(FAC, MSG)
+#define TRACE_CAT(MSG)
 #endif
 
 #if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
-#define TRACE_CAT_POLL(FAC, MSG) qDebug () << QString {"%1::%2:"}.arg ((FAC)).arg (__func__) << MSG
+#define TRACE_CAT_POLL(MSG) qDebug () << __PRETTY_FUNCTION__ << MSG
 #else
-#define TRACE_CAT_POLL(FAC, MSG)
+#define TRACE_CAT_POLL(MSG)
 #endif
 
 #endif

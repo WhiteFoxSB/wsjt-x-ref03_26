@@ -131,23 +131,29 @@ public:
   Q_SLOT virtual void start (unsigned sequence_number) noexcept = 0;
   Q_SLOT virtual void stop () noexcept = 0;
 
+  // Set frequency in Hertz.
+  Q_SLOT virtual void frequency (Frequency, MODE = UNK) noexcept = 0;
+
+  // Setting a non-zero TX frequency means split operation, the value
+  // zero means simplex operation.
   //
+  // Rationalise_mode means ensure TX uses same mode as RX.
+  Q_SLOT virtual void tx_frequency (Frequency tx = 0, bool rationalise_mode = true) noexcept = 0;
+
+  // Set mode.
+  // Rationalise means ensure TX uses same mode as RX.
+  Q_SLOT virtual void mode (MODE, bool rationalise = true) noexcept = 0;
+
+  // Set/unset PTT.
+  Q_SLOT virtual void ptt (bool = true) noexcept = 0;
+
+  // Attempt to re-synchronise or query state.
+  // Force_signal guarantees a update or failure signal.
+  Q_SLOT virtual void sync (bool force_signal = false) noexcept = 0;
+
   // asynchronous status updates
-  //
-
-  // 0 - 1Hz
-  // 1 - 10Hz rounded
-  // -1 - 10Hz truncated
-  // 2 - 100Hz rounded
-  // -2 - 100Hz truncated
-  Q_SIGNAL void resolution (int);
-
-  // rig state changed
-  Q_SIGNAL void update (Transceiver::TransceiverState const&,
-                        unsigned sequence_number) const;
-
-  // something went wrong - not recoverable, start new instance
-  Q_SIGNAL void failure (QString const& reason) const;
+  Q_SIGNAL void update (Transceiver::TransceiverState) const;
+  Q_SIGNAL void failure (QString reason) const;
 
   // Ready to be destroyed.
   Q_SIGNAL void finished () const;

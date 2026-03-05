@@ -54,8 +54,12 @@ DXLabSuiteCommanderTransceiver::DXLabSuiteCommanderTransceiver (std::unique_ptr<
 
 int DXLabSuiteCommanderTransceiver::do_start ()
 {
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", "starting");
-  if (wrapped_) wrapped_->start (0);
+}
+
+void DXLabSuiteCommanderTransceiver::do_start ()
+{
+  TRACE_CAT ("starting");
+  wrapped_->start ();
 
   auto server_details = network_server_lookup (server_, 52002u, QHostAddress::LocalHost, QAbstractSocket::IPv4Protocol);
 
@@ -67,7 +71,7 @@ int DXLabSuiteCommanderTransceiver::do_start ()
   commander_->connectToHost (std::get<0> (server_details), std::get<1> (server_details));
   if (!commander_->waitForConnected ())
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", "failed to connect" << commander_->errorString ());
+      TRACE_CAT ("failed to connect" << commander_->errorString ());
       throw error {tr ("Failed to connect to DX Lab Suite Commander\n") + commander_->errorString ()};
     }
 
@@ -139,13 +143,13 @@ void DXLabSuiteCommanderTransceiver::do_stop ()
       delete commander_, commander_ = nullptr;
     }
 
-  if (wrapped_) wrapped_->stop ();
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", "stopped");
+  wrapped_->stop ();
+  TRACE_CAT ("stopped");
 }
 
 void DXLabSuiteCommanderTransceiver::do_ptt (bool on)
 {
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", on << state ());
+  TRACE_CAT (on << state ());
   if (use_for_ptt_)
     {
       simple_command (on  ? "<command:5>CmdTX<parameters:0>" : "<command:5>CmdRX<parameters:0>");
@@ -196,11 +200,12 @@ void DXLabSuiteCommanderTransceiver::do_ptt (bool on)
       wrapped_->set (new_state, 0);
       update_PTT (on);
     }
+  update_PTT (on);
 }
 
 void DXLabSuiteCommanderTransceiver::do_frequency (Frequency f, MODE m, bool /*no_ignore*/)
 {
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", f << state ());
+  TRACE_CAT (f << state ());
   auto f_string = frequency_to_string (f);
   if (UNK != m && m != get_mode ())
     {
@@ -219,7 +224,7 @@ void DXLabSuiteCommanderTransceiver::do_frequency (Frequency f, MODE m, bool /*n
 
 void DXLabSuiteCommanderTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*/)
 {
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", tx << state ());
+  TRACE_CAT (tx << state ());
   if (tx)
     {
       auto f_string = frequency_to_string (tx);
@@ -240,7 +245,7 @@ void DXLabSuiteCommanderTransceiver::do_tx_frequency (Frequency tx, MODE mode, b
 
 void DXLabSuiteCommanderTransceiver::do_mode (MODE m)
 {
-  TRACE_CAT ("DXLabSuiteCommanderTransceiver", m << state ());
+  TRACE_CAT (m << state ());
   auto m_string = map_mode (m);
   auto params =  ("<1:%1>" + m_string).arg (m_string.size ());
   simple_command (("<command:10>CmdSetMode<parameters:%1>" + params).arg (params.size ()));
@@ -270,8 +275,8 @@ void DXLabSuiteCommanderTransceiver::poll ()
     }
   else
     {
-      TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "get frequency unexpected response" << reply);
-      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling frequency: ") + reply};
+      TRACE_CAT_POLL ("get frequency unexpected response");
+      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling frequency")};
     }
 
   if (state ().split ())
@@ -291,8 +296,8 @@ void DXLabSuiteCommanderTransceiver::poll ()
         }
       else
         {
-          TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "get tx frequency unexpected response" << reply);
-          throw error {tr ("DX Lab Suite Commander didn't respond correctly polling TX frequency: ") + reply};
+          TRACE_CAT_POLL ("get tx frequency unexpected response");
+          throw error {tr ("DX Lab Suite Commander didn't respond correctly polling TX frequency")};
         }
     }
 
@@ -310,14 +315,14 @@ void DXLabSuiteCommanderTransceiver::poll ()
         }
       else
         {
-          TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "unexpected split state" << split);
+          TRACE_CAT_POLL ("unexpected split state" << split);
           throw error {tr ("DX Lab Suite Commander sent an unrecognised split state: ") + split};
         }
     }
   else
     {
-      TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "get split mode unexpected response" << reply);
-      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling split status: ") + reply};
+      TRACE_CAT_POLL ("get split mode unexpected response");
+      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling split status")};
     }
 
   get_mode (quiet);
@@ -372,15 +377,15 @@ auto DXLabSuiteCommanderTransceiver::get_mode (bool no_debug) -> MODE
         }
       else
         {
-          TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "unexpected mode name" << mode);
+          TRACE_CAT_POLL ("unexpected mode name" << mode);
           throw error {tr ("DX Lab Suite Commander sent an unrecognised mode: \"") + mode + '"'};
         }
       update_mode (m);
     }
   else
     {
-      TRACE_CAT_POLL ("DXLabSuiteCommanderTransceiver", "unexpected response" << reply);
-      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling mode: ") + reply};
+      TRACE_CAT_POLL ("unexpected response");
+      throw error {tr ("DX Lab Suite Commander didn't respond correctly polling mode")};
     }
   return m;
 }
@@ -391,12 +396,12 @@ void DXLabSuiteCommanderTransceiver::simple_command (QString const& cmd, bool no
 
   if (!no_debug)
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", cmd);
+      TRACE_CAT (cmd);
     }
 
   if (!write_to_port (cmd))
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", "failed:" << commander_->errorString ());
+      TRACE_CAT ("failed:" << commander_->errorString ());
       throw error {tr ("DX Lab Suite Commander send command failed\n") + commander_->errorString ()};
     }
 }
@@ -407,7 +412,7 @@ QString DXLabSuiteCommanderTransceiver::command_with_reply (QString const& cmd, 
 
   if (!write_to_port (cmd))
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", "failed to send command:" << commander_->errorString ());
+      TRACE_CAT ("failed to send command:" << commander_->errorString ());
       throw error {
         tr ("DX Lab Suite Commander failed to send command \"%1\": %2\n")
           .arg (cmd)
@@ -424,7 +429,7 @@ QString DXLabSuiteCommanderTransceiver::command_with_reply (QString const& cmd, 
       replied = commander_->waitForReadyRead ();
       if (!replied && commander_->error () != commander_->SocketTimeoutError)
         {
-          TRACE_CAT ("DXLabSuiteCommanderTransceiver", cmd << "failed to read reply:" << commander_->errorString ());
+          TRACE_CAT (cmd << "failed to read reply:" << commander_->errorString ());
           throw error {
             tr ("DX Lab Suite Commander send command \"%1\" read reply failed: %2\n")
               .arg (cmd)
@@ -435,7 +440,7 @@ QString DXLabSuiteCommanderTransceiver::command_with_reply (QString const& cmd, 
 
   if (!replied)
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", cmd << "retries exhausted");
+      TRACE_CAT (cmd << "retries exhausted");
       throw error {
         tr ("DX Lab Suite Commander retries exhausted sending command \"%1\"")
           .arg (cmd)
@@ -451,7 +456,7 @@ QString DXLabSuiteCommanderTransceiver::command_with_reply (QString const& cmd, 
 
   if (!no_debug)
     {
-      TRACE_CAT ("DXLabSuiteCommanderTransceiver", cmd << "->" << result);
+      TRACE_CAT (cmd << "->" << result);
     }
 
   return result;                // converting raw UTF-8 bytes to QString

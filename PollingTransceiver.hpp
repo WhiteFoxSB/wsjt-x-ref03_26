@@ -35,8 +35,7 @@ class PollingTransceiver
   Q_OBJECT;                     // for translation context
 
 protected:
-  explicit PollingTransceiver (int poll_interval, // in seconds
-                               QObject * parent);
+  explicit PollingTransceiver (int poll_interval); // in seconds
 
 protected:
   void do_sync (bool force_signal = false, bool no_poll = false) override final;

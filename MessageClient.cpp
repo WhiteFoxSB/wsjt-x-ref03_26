@@ -54,18 +54,6 @@ public:
   void heartbeat ();
   void closedown ();
   StreamStatus check_status (QDataStream const&) const;
-  void send_message (QByteArray const&);
-  void send_message (QDataStream const& out, QByteArray const& message)
-  {
-      if (OK == check_status (out))
-        {
-          send_message (message);
-        }
-      else
-        {
-          Q_EMIT self_->error ("Error creating UDP message");
-        }
-  }
 
   Q_SLOT void host_info_results (QHostInfo);
 
@@ -141,6 +129,7 @@ void MessageClient::impl::parse_message (QByteArray const& msg)
       // message format is described in NetworkMessage.hpp
       // 
       NetworkMessage::Reader in {msg};
+
       if (OK == check_status (in) && id_ == in.id ()) // OK and for us
         {
           if (schema_ < in.schema ()) // one time record of server's
@@ -163,10 +152,7 @@ void MessageClient::impl::parse_message (QByteArray const& msg)
                 quint32 delta_frequency;
                 QByteArray mode;
                 QByteArray message;
-                bool low_confidence {false};
-                quint8 modifiers {0};
-                in >> time >> snr >> delta_time >> delta_frequency >> mode >> message
-                   >> low_confidence >> modifiers;
+                in >> time >> snr >> delta_time >> delta_frequency >> mode >> message;
                 if (check_status (in) != Fail)
                   {
                     Q_EMIT self_->reply (time, snr, delta_time, delta_frequency
@@ -233,9 +219,7 @@ void MessageClient::impl::heartbeat ()
    if (server_port_ && !server_.isNull ())
     {
       QByteArray message;
-      NetworkMessage::Builder hb {&message, NetworkMessage::Heartbeat, id_, schema_};
-      hb << NetworkMessage::Builder::schema_number // maximum schema number accepted
-         << version_.toUtf8 () << revision_.toUtf8 ();
+      NetworkMessage::Builder hb {&message, NetworkMessage::Heartbeat, id_};
       if (OK == check_status (hb))
         {
           writeDatagram (message, server_, server_port_);
@@ -248,29 +232,10 @@ void MessageClient::impl::closedown ()
    if (server_port_ && !server_.isNull ())
     {
       QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::Close, id_, schema_};
+      NetworkMessage::Builder out {&message, NetworkMessage::Close, id_};
       if (OK == check_status (out))
         {
           writeDatagram (message, server_, server_port_);
-        }
-    }
-}
-
-void MessageClient::impl::send_message (QByteArray const& message)
-{
-  if (server_port_)
-    {
-      if (!server_.isNull ())
-        {
-          if (message != last_message_) // avoid duplicates
-            {
-              writeDatagram (message, server_, server_port_);
-              last_message_ = message;
-            }
-        }
-      else
-        {
-          pending_messages_.enqueue (message);
         }
     }
 }
@@ -282,6 +247,7 @@ auto MessageClient::impl::check_status (QDataStream const& stream) const -> Stre
   switch (stat)
     {
     case QDataStream::ReadPastEnd:
+      qDebug () << __PRETTY_FUNCTION__ << " warning: short UDP message received.";
       result = Short;
       break;
 
@@ -361,7 +327,9 @@ void MessageClient::send_raw_datagram (QByteArray const& message, QHostAddress c
     }
 }
 
-void MessageClient::add_blocked_destination (QHostAddress const& a)
+void MessageClient::status_update (Frequency f, QString const& mode, QString const& dx_call
+                                   , QString const& report, QString const& tx_mode
+                                   , bool tx_enabled, bool transmitting)
 {
   m_->blocked_addresses_.push_back (a);
   if (a == m_->server_)
@@ -383,12 +351,17 @@ void MessageClient::status_update (Frequency f, QString const& mode, QString con
   if (m_->server_port_ && !m_->server_string_.isEmpty ())
     {
       QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::Status, m_->id_, m_->schema_};
+      NetworkMessage::Builder out {&message, NetworkMessage::Status, m_->id_};
       out << f << mode.toUtf8 () << dx_call.toUtf8 () << report.toUtf8 () << tx_mode.toUtf8 ()
-          << tx_enabled << transmitting << decoding << rx_df << tx_df << de_call.toUtf8 ()
-          << de_grid.toUtf8 () << dx_grid.toUtf8 () << watchdog_timeout << sub_mode.toUtf8 ()
-          << fast_mode;
-      m_->send_message (out, message);
+          << tx_enabled << transmitting;
+      if (impl::OK == m_->check_status (out))
+        {
+          m_->writeDatagram (message, m_->server_, m_->server_port_);
+        }
+      else
+        {
+          Q_EMIT error ("Error creating UDP message");
+        }
     }
 }
 
@@ -399,24 +372,16 @@ void MessageClient::decode (bool is_new, QTime time, qint32 snr, float delta_tim
    if (m_->server_port_ && !m_->server_string_.isEmpty ())
     {
       QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::Decode, m_->id_, m_->schema_};
-      out << is_new << time << snr << delta_time << delta_frequency << mode.toUtf8 ()
-          << message_text.toUtf8 () << low_confidence << off_air;
-      m_->send_message (out, message);
-    }
-}
-
-void MessageClient::WSPR_decode (bool is_new, QTime time, qint32 snr, float delta_time, Frequency frequency
-                                 , qint32 drift, QString const& callsign, QString const& grid, qint32 power
-                                 , bool off_air)
-{
-   if (m_->server_port_ && !m_->server_string_.isEmpty ())
-    {
-      QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::WSPRDecode, m_->id_, m_->schema_};
-      out << is_new << time << snr << delta_time << frequency << drift << callsign.toUtf8 ()
-          << grid.toUtf8 () << power << off_air;
-      m_->send_message (out, message);
+      NetworkMessage::Builder out {&message, NetworkMessage::Decode, m_->id_};
+      out << is_new << time << snr << delta_time << delta_frequency << mode.toUtf8 () << message_text.toUtf8 ();
+      if (impl::OK == m_->check_status (out))
+        {
+          m_->writeDatagram (message, m_->server_, m_->server_port_);
+        }
+      else
+        {
+          Q_EMIT error ("Error creating UDP message");
+        }
     }
 }
 
@@ -425,8 +390,15 @@ void MessageClient::clear_decodes ()
    if (m_->server_port_ && !m_->server_string_.isEmpty ())
     {
       QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::Clear, m_->id_, m_->schema_};
-      m_->send_message (out, message);
+      NetworkMessage::Builder out {&message, NetworkMessage::Clear, m_->id_};
+      if (impl::OK == m_->check_status (out))
+        {
+          m_->writeDatagram (message, m_->server_, m_->server_port_);
+        }
+      else
+        {
+          Q_EMIT error ("Error creating UDP message");
+        }
     }
 }
 
@@ -438,10 +410,16 @@ void MessageClient::qso_logged (QDateTime time_off, QString const& dx_call, QStr
    if (m_->server_port_ && !m_->server_string_.isEmpty ())
     {
       QByteArray message;
-      NetworkMessage::Builder out {&message, NetworkMessage::QSOLogged, m_->id_, m_->schema_};
-      out << time_off << dx_call.toUtf8 () << dx_grid.toUtf8 () << dial_frequency << mode.toUtf8 ()
-          << report_sent.toUtf8 () << report_received.toUtf8 () << tx_power.toUtf8 () << comments.toUtf8 ()
-          << name.toUtf8 () << time_on;
-      m_->send_message (out, message);
+      NetworkMessage::Builder out {&message, NetworkMessage::QSOLogged, m_->id_};
+      out << time << dx_call.toUtf8 () << dx_grid.toUtf8 () << dial_frequency << mode.toUtf8 ()
+          << report_sent.toUtf8 () << report_received.toUtf8 () << tx_power.toUtf8 () << comments.toUtf8 () << name.toUtf8 ();
+      if (impl::OK == m_->check_status (out))
+        {
+          m_->writeDatagram (message, m_->server_, m_->server_port_);
+        }
+      else
+        {
+          Q_EMIT error ("Error creating UDP message");
+        }
     }
 }

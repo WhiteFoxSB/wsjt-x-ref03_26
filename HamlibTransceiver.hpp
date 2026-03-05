@@ -27,17 +27,16 @@ class HamlibTransceiver final
   static void register_transceivers (TransceiverFactory::Transceivers *);
   static void unregister_transceivers ();
 
-  explicit HamlibTransceiver (int model_number, TransceiverFactory::ParameterPack const&,
-                              QObject * parent = nullptr);
-  explicit HamlibTransceiver (TransceiverFactory::PTTMethod ptt_type, QString const& ptt_port,
-                              QObject * parent = nullptr);
+  explicit HamlibTransceiver (int model_number, TransceiverFactory::ParameterPack const&);
+  explicit HamlibTransceiver (TransceiverFactory::PTTMethod ptt_type, QString const& ptt_port);
+  ~HamlibTransceiver ();
 
  private:
   int do_start () override;
   void do_stop () override;
-  void do_frequency (Frequency, MODE, bool no_ignore) override;
-  void do_tx_frequency (Frequency, MODE, bool no_ignore) override;
-  void do_mode (MODE) override;
+  void do_frequency (Frequency, MODE) override;
+  void do_tx_frequency (Frequency, bool rationalise_mode) override;
+  void do_mode (MODE, bool rationalise) override;
   void do_ptt (bool) override;
 
   void poll () override;

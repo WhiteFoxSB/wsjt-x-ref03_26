@@ -7,6 +7,8 @@
 
 #include "qt_helpers.hpP"
 
+#include "qt_helpers.hpP"
+
 #include "moc_OmniRigTransceiver.cpp"
 
 namespace
@@ -49,7 +51,7 @@ auto OmniRigTransceiver::map_mode (OmniRig::RigParamX param) -> MODE
     {
       return FM;
     }
-  TRACE_CAT ("OmniRigTransceiver", "unrecognized mode");
+  TRACE_CAT ("unrecognized mode");
   throw_qstring (tr ("OmniRig: unrecognized mode"));
   return UNK;
 }
@@ -111,15 +113,19 @@ OmniRigTransceiver::OmniRigTransceiver (std::unique_ptr<TransceiverBase> wrapped
 
 int OmniRigTransceiver::do_start ()
 {
-  TRACE_CAT ("OmniRigTransceiver", "starting");
-  if (wrapped_) wrapped_->start (0);
+}
+
+void OmniRigTransceiver::do_start ()
+{
+  TRACE_CAT ("starting");
+  wrapped_->start ();
 
   CoInitializeEx (nullptr, 0 /*COINIT_APARTMENTTHREADED*/); // required because Qt only does this for GUI thread
 
   omni_rig_.reset (new OmniRig::OmniRigX {this});
   if (omni_rig_->isNull ())
     {
-      TRACE_CAT ("OmniRigTransceiver", "failed to start COM server");
+      TRACE_CAT ("failed to start COM server");
       throw_qstring (tr ("Failed to start OmniRig COM server"));
     }
 
@@ -135,7 +141,7 @@ int OmniRigTransceiver::do_start ()
            , SIGNAL (CustomReply (int, QVariant const&, QVariant const&))
            , this, SLOT (handle_custom_reply (int, QVariant const&, QVariant const&)));
 
-  TRACE_CAT ("OmniRigTransceiver", "OmniRig s/w version:" << QString::number (omni_rig_->SoftwareVersion ()).toLocal8Bit ()
+  TRACE_CAT ("OmniRig s/w version:" << QString::number (omni_rig_->SoftwareVersion ()).toLocal8Bit ()
              << "i/f version:" << QString::number (omni_rig_->InterfaceVersion ()).toLocal8Bit ());
 
   // fetch the interface of the RigX CoClass and instantiate a proxy object
@@ -157,10 +163,10 @@ int OmniRigTransceiver::do_start ()
       Q_ASSERT (!port_->isNull ());
       TRACE_CAT ("OmniRigTransceiver", "OmniRig RTS state:" << port_->Rts ());
 
-      if (!port_->Lock ()) // try to take exclusive use of the OmniRig serial port for PTT
-        {
-          TRACE_CAT ("OmniRigTransceiver", "Failed to get exclusive use of serial port for PTT from OmniRig");
-        }
+      // if (!port_->Lock ()) // try to take exclusive use of the OmniRig serial port for PTT
+      // 	{
+      // 	  throw_qstring (tr ("Failed to get exclusive use of %1" from OmniRig").arg (ptt_type));
+      // 	}
 
       // start off so we don't accidentally key the radio
       if (TransceiverFactory::PTT_method_DTR == ptt_type_)
@@ -177,96 +183,15 @@ int OmniRigTransceiver::do_start ()
   readable_params_ = rig_->ReadableParams ();
   writable_params_ = rig_->WriteableParams ();
 
-  TRACE_CAT ("OmniRigTransceiver", QString {"OmniRig initial rig type: %1 readable params = 0x%2 writable params = 0x%3 for rig %4"}
-    .arg (rig_type_)
+  TRACE_CAT (QString {"OmniRig initial rig type: %1 readable params = 0x%2 writable params = 0x%3 for rig %4"}
+    .arg (rig_->RigType ())
     .arg (readable_params_, 8, 16, QChar ('0'))
     .arg (writable_params_, 8, 16, QChar ('0'))
     .arg (rig_number_).toLocal8Bit ());
 
-  offline_timer_.reset (new QTimer);
-  offline_timer_->setSingleShot (true);
-  offline_timer_->setInterval (5 * 1000);
-  connect (&*offline_timer_, &QTimer::timeout, this, &OmniRigTransceiver::timeout_check);
+  TRACE_CAT ("OmniRig status:" << rig_->StatusStr ());
 
-  for (unsigned tries {0}; tries < 10; ++tries)
-    {
-      QThread::msleep (100);    // wait until OmniRig polls the rig
-      auto f = rig_->GetRxFrequency ();
-      int resolution {0};
-      if (f)
-        {
-          if (OmniRig::PM_UNKNOWN == rig_->Vfo ()
-              && (writable_params_ & (OmniRig::PM_VFOA | OmniRig::PM_VFOB))
-              == (OmniRig::PM_VFOA | OmniRig::PM_VFOB))
-            {
-              // start with VFO A (probably MAIN) on rigs that we
-              // can't query VFO but can set explicitly
-              rig_->SetVfo (OmniRig::PM_VFOA);
-            }
-          if (f % 10) return resolution; // 1Hz resolution
-          auto test_frequency = f - f % 100 + 55;
-          if (OmniRig::PM_FREQ & writable_params_)
-            {
-              rig_->SetFreq (test_frequency);
-            }
-          else if (reversed_ && (OmniRig::PM_FREQB & writable_params_))
-            {
-              rig_->SetFreqB (test_frequency);
-            }
-          else if (!reversed_ && (OmniRig::PM_FREQA & writable_params_))
-            {
-              rig_->SetFreqA (test_frequency);
-            }
-          else
-            {
-              throw_qstring (tr ("OmniRig: don't know how to set rig frequency"));
-            }
-          switch (rig_->GetRxFrequency () - test_frequency)
-            {
-            case -5: resolution = -1; break;  // 10Hz truncated
-            case 5: resolution = 1; break;    // 10Hz rounded
-            case -15: resolution = -2; break; // 20Hz truncated
-            case -55: resolution = -2; break; // 100Hz truncated
-            case 45: resolution = 2; break;   // 100Hz rounded
-            }
-          if (1 == resolution)  // may be 20Hz rounded
-            {
-              test_frequency = f - f % 100 + 51;
-              if (OmniRig::PM_FREQ & writable_params_)
-                {
-                  rig_->SetFreq (test_frequency);
-                }
-              else if (reversed_ && (OmniRig::PM_FREQB & writable_params_))
-                {
-                  rig_->SetFreqB (test_frequency);
-                }
-              else if (!reversed_ && (OmniRig::PM_FREQA & writable_params_))
-                {
-                  rig_->SetFreqA (test_frequency);
-                }
-              if (9 == rig_->GetRxFrequency () - test_frequency)
-                {
-                  resolution = 2;   // 20Hz rounded
-                }
-            }
-          if (OmniRig::PM_FREQ & writable_params_)
-            {
-              rig_->SetFreq (f);
-            }
-          else if (reversed_ && (OmniRig::PM_FREQB & writable_params_))
-            {
-              rig_->SetFreqB (f);
-            }
-          else if (!reversed_ && (OmniRig::PM_FREQA & writable_params_))
-            {
-              rig_->SetFreqA (f);
-            }
-          update_rx_frequency (f);
-          return resolution;
-        }
-    }
-  throw_qstring (tr ("OmniRig: Initialization timed out"));
-  return 0;                     // keep compiler happy
+  init_rig ();
 }
 
 void OmniRigTransceiver::do_stop ()
@@ -285,22 +210,48 @@ void OmniRigTransceiver::do_stop ()
       port_->clear ();
       port_.reset ();
     }
-  if (omni_rig_)
-    {
-      if (rig_)
-        {
-          rig_->clear ();
-          rig_.reset ();
-        }
-      omni_rig_->clear ();
-      omni_rig_.reset ();
-      CoUninitialize ();
-    }
-  if (wrapped_) wrapped_->stop ();
-  TRACE_CAT ("OmniRigTransceiver", "stopped");
+  rig_->clear ();
+  omni_rig_->clear ();
+  CoUninitialize ();
+  wrapped_->stop ();
+  TRACE_CAT ("stopped");
 }
 
-void OmniRigTransceiver::do_sync (bool force_signal, bool /*no_poll*/)
+void OmniRigTransceiver::online_check ()
+{
+  if (OmniRig::ST_ONLINE != rig_->Status ())
+    {
+      offline ("OmniRig rig went offline for more than 5 seconds");
+    }
+  else
+    {
+      init_rig ();
+    }
+}
+
+void OmniRigTransceiver::init_rig ()
+{
+  if (OmniRig::ST_ONLINE != rig_->Status ())
+    {
+      QTimer::singleShot (5000, this, SLOT (online_check ()));
+    }
+  else
+    {
+      update_rx_frequency (rig_->GetRxFrequency ());
+      if (state ().split ())
+        {
+          TRACE_CAT ("set split");
+          rig_->SetSplitMode (state ().frequency (), state ().tx_frequency ());
+        }
+      else
+        {
+          TRACE_CAT ("set simplex");
+          rig_->SetSimplexMode (state ().frequency ());
+        }
+    }
+}
+
+void OmniRigTransceiver::do_sync (bool force_signal)
 {
   // nothing much we can do here, we just have to let OmniRig do its
   // stuff and its first poll should send us and update that will
@@ -313,13 +264,13 @@ void OmniRigTransceiver::do_sync (bool force_signal, bool /*no_poll*/)
 
 void OmniRigTransceiver::handle_COM_exception (int code, QString source, QString desc, QString help)
 {
-  TRACE_CAT ("OmniRigTransceiver", QString::number (code) + " at " + source + ": " + desc + " (" + help + ')');
+  TRACE_CAT (QString::number (code) + " at " + source + ": " + desc + " (" + help + ')');
   throw_qstring (tr ("OmniRig COM/OLE error: %1 at %2: %3 (%4)").arg (QString::number (code)).arg (source). arg (desc). arg (help));
 }
 
 void OmniRigTransceiver::handle_visible_change ()
 {
-  TRACE_CAT ("OmniRigTransceiver", "visibility change: visibility =" << omni_rig_->DialogVisible ());
+  TRACE_CAT ("visibility change: visibility =" << omni_rig_->DialogVisible ());
 }
 
 void OmniRigTransceiver::handle_rig_type_change (int rig_number)
@@ -328,11 +279,12 @@ void OmniRigTransceiver::handle_rig_type_change (int rig_number)
     {
       readable_params_ = rig_->ReadableParams ();
       writable_params_ = rig_->WriteableParams ();
-      TRACE_CAT ("OmniRigTransceiver", QString {"OmniRig rig type change to: %1 readable params = 0x%2 writable params = 0x%3 for rig %4"}
+      TRACE_CAT (QString {"OmniRig rig type change to: %1 readable params = 0x%2 writable params = 0x%3 for rig %4"}
         .arg (rig_->RigType ())
         .arg (readable_params_, 8, 16, QChar ('0'))
         .arg (writable_params_, 8, 16, QChar ('0'))
         .arg (rig_number).toLocal8Bit ());
+      offline ("OmniRig rig changed");
     }
 }
 
@@ -340,21 +292,10 @@ void OmniRigTransceiver::handle_status_change (int rig_number)
 {
   if (rig_number_ == rig_number)
     {
-      auto const& status = rig_->StatusStr ().toLocal8Bit ();
-      TRACE_CAT ("OmniRigTransceiver", QString {"OmniRig status change: new status for rig %1 = "}.arg (rig_number).toLocal8Bit () << status);
+      TRACE_CAT (QString {"OmniRig status change: new status for rig %1 = "}.arg (rig_number).toLocal8Bit () << rig_->StatusStr ().toLocal8Bit ());
       if (OmniRig::ST_ONLINE != rig_->Status ())
         {
-          if (!offline_timer_->isActive ())
-            {
-              offline_timer_->start (); // give OmniRig time to recover
-            }
-        }
-      else
-        {
-          offline_timer_->stop ();
-          update_rx_frequency (rig_->GetRxFrequency ());
-          update_complete ();
-          TRACE_CAT ("OmniRigTransceiver", "OmniRig frequency:" << state ().frequency ());
+          QTimer::singleShot (5000, this, SLOT (online_check ()));
         }
     }
 }
@@ -368,16 +309,16 @@ void OmniRigTransceiver::handle_params_change (int rig_number, int params)
 {
   if (rig_number_ == rig_number)
     {
-      TRACE_CAT ("OmniRigTransceiver", QString {"OmniRig params change: params = 0x%1 for rig %2"}
+      TRACE_CAT (QString {"OmniRig params change: params = 0x%1 for rig %2"}
         .arg (params, 8, 16, QChar ('0'))
         .arg (rig_number).toLocal8Bit ()
         << "state before:" << state ());
       //      starting_ = false;
       TransceiverState old_state {state ()};
       auto need_frequency = false;
-      // state_.online = true;  // sometimes we don't get an initial
-      //        // OmniRig::ST_ONLINE status change
-      //        // event
+      // state_.online = true;	// sometimes we don't get an initial
+      // 				// OmniRig::ST_ONLINE status change
+      // 				// event
       if (params & OmniRig::PM_VFOAA)
         {
           update_split (false);
@@ -564,7 +505,7 @@ void OmniRigTransceiver::handle_params_change (int rig_number, int params)
           update_complete ();
           send_update_signal_ = false;
         }
-      TRACE_CAT ("OmniRigTransceiver", "OmniRig params change: state after:" << state ());
+      TRACE_CAT ("OmniRig params change: state after:" << state ());
     }
 }
 
@@ -575,19 +516,19 @@ void OmniRigTransceiver::handle_custom_reply (int rig_number, QVariant const& co
 
   if (rig_number_ == rig_number)
     {
-      TRACE_CAT ("OmniRigTransceiver", "custom command" << command.toString ().toLocal8Bit ()
+      TRACE_CAT ("OmniRig custom command" << command.toString ().toLocal8Bit ()
                  << "with reply" << reply.toString ().toLocal8Bit ()
                  << QString ("for rig %1").arg (rig_number).toLocal8Bit ());
-      TRACE_CAT ("OmniRigTransceiver", "rig number:" << rig_number_ << ':' << state ());
+      TRACE_CAT ("OmniRig rig number:" << rig_number_ << ':' << state ());
     }
 }
 
 void OmniRigTransceiver::do_ptt (bool on)
 {
-  TRACE_CAT ("OmniRigTransceiver", on << state ());
+  TRACE_CAT (on << state ());
   if (use_for_ptt_ && TransceiverFactory::PTT_method_CAT == ptt_type_)
     {
-      TRACE_CAT ("OmniRigTransceiver", "set PTT");
+      TRACE_CAT ("set PTT");
       rig_->SetTx (on ? OmniRig::PM_TX : OmniRig::PM_RX);
     }
   else
@@ -596,22 +537,25 @@ void OmniRigTransceiver::do_ptt (bool on)
         {
           if (TransceiverFactory::PTT_method_RTS == ptt_type_)
             {
-              TRACE_CAT ("OmniRigTransceiver", "set RTS");
+              TRACE_CAT ("set RTS");
               port_->SetRts (on);
             }
           else      // "DTR"
             {
-              TRACE_CAT ("OmniRigTransceiver", "set DTR");
+              TRACE_CAT  ("set DTR");
               port_->SetDtr (on);
             }
         }
       else
         {
-          TRACE_CAT ("OmniRigTransceiver", "set PTT using basic transceiver");
-          Q_ASSERT (wrapped_);
-          TransceiverState new_state {wrapped_->state ()};
-          new_state.ptt (on);
-          wrapped_->set (new_state, 0);
+          TRACE_CAT ("set PTT using basic transceiver");
+          wrapped_->ptt (on);
+        }
+      if (state ().ptt () != on)
+        {
+          update_PTT (on);
+          // no need for this as currently update_PTT() does it for us
+          // update_complete ();
         }
     }
   update_PTT (on);
@@ -619,7 +563,7 @@ void OmniRigTransceiver::do_ptt (bool on)
 
 void OmniRigTransceiver::do_frequency (Frequency f, MODE m, bool /*no_ignore*/)
 {
-  TRACE_CAT ("OmniRigTransceiver", f << state ());
+  TRACE_CAT (f << state ());
   if (UNK != m)
     {
       do_mode (m);
@@ -647,43 +591,18 @@ void OmniRigTransceiver::do_frequency (Frequency f, MODE m, bool /*no_ignore*/)
 
 void OmniRigTransceiver::do_tx_frequency (Frequency tx, MODE m, bool /*no_ignore*/)
 {
-  TRACE_CAT ("OmniRigTransceiver", tx << state ());
+  TRACE_CAT (tx << state ());
   bool split {tx != 0};
   if (split)
     {
-      if (UNK != m)
-        {
-          do_mode (m);
-          if (OmniRig::PM_UNKNOWN == rig_->Vfo ())
-            {
-              if (writable_params_ & OmniRig::PM_VFOEQUAL)
-                {
-                  // nothing to do here because OmniRig will use VFO
-                  // equalize to set the mode of the Tx VFO for us
-                }
-              else if ((writable_params_ & (OmniRig::PM_VFOA | OmniRig::PM_VFOB))
-                   == (OmniRig::PM_VFOA | OmniRig::PM_VFOB))
-                {
-                  rig_->SetVfo (OmniRig::PM_VFOB);
-                  do_mode (m);
-                  rig_->SetVfo (OmniRig::PM_VFOA);
-                }
-              else if (writable_params_ & OmniRig::PM_VFOSWAP)
-                {
-                  rig_->SetVfo (OmniRig::PM_VFOSWAP);
-                  do_mode (m);
-                  rig_->SetVfo (OmniRig::PM_VFOSWAP);
-                }
-            }
-        }
-      TRACE_CAT ("OmniRigTransceiver", "set SPLIT mode on");
+      TRACE_CAT ("set SPLIT mode on");
       rig_->SetSplitMode (state ().frequency (), tx);
       update_other_frequency (tx);
       update_split (true);
     }
   else
     {
-      TRACE_CAT ("OmniRigTransceiver", "set SPLIT mode off");
+      TRACE_CAT ("set SPLIT mode off");
       rig_->SetSimplexMode (state ().frequency ());
       update_split (false);
     }
@@ -698,8 +617,8 @@ void OmniRigTransceiver::do_tx_frequency (Frequency tx, MODE m, bool /*no_ignore
     }
   if (!((OmniRig::PM_VFOAB | OmniRig::PM_VFOBA | OmniRig::PM_SPLITON) & readable_params_))
     {
-      TRACE_CAT ("OmniRigTransceiver", "setting SPLIT manually");
-      update_split (split); // we can't read it so just set and
+      TRACE_CAT ("setting SPLIT manually");
+      update_split (split);	// we can't read it so just set and
       // hope op doesn't change it
       notify = true;
     }
@@ -711,7 +630,7 @@ void OmniRigTransceiver::do_tx_frequency (Frequency tx, MODE m, bool /*no_ignore
 
 void OmniRigTransceiver::do_mode (MODE mode)
 {
-  TRACE_CAT ("OmniRigTransceiver", mode << state ());
+  TRACE_CAT (mode << state ());
   // TODO: G4WJS OmniRig doesn't seem to have any capability of tracking/setting VFO B mode
   auto mapped = map_mode (mode);
   if (mapped & writable_params_)

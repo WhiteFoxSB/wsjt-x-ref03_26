@@ -87,8 +87,9 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
     {
     case CommanderId:
       {
-        std::unique_ptr<TransceiverBase> basic_transceiver;
-        if (PTT_method_CAT != params.ptt_type)
+        // we start with a dummy HamlibTransceiver object instance that can support direct PTT
+        std::unique_ptr<TransceiverBase> basic_transceiver {new HamlibTransceiver {params.ptt_type, params.ptt_port}};
+        if (target_thread)
           {
             // we start with a dummy HamlibTransceiver object instance that can support direct PTT
             basic_transceiver.reset (new HamlibTransceiver {params.ptt_type, params.ptt_port});
@@ -109,8 +110,9 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
 
     case HRDId:
       {
-        std::unique_ptr<TransceiverBase> basic_transceiver;
-        if (PTT_method_CAT != params.ptt_type)
+        // we start with a dummy HamlibTransceiver object instance that can support direct PTT
+        std::unique_ptr<TransceiverBase> basic_transceiver {new HamlibTransceiver {params.ptt_type, params.ptt_port}};
+        if (target_thread)
           {
             // we start with a dummy HamlibTransceiver object instance that can support direct PTT
             basic_transceiver.reset (new HamlibTransceiver {params.ptt_type, params.ptt_port});
@@ -121,7 +123,7 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
           }
 
         // wrap the basic Transceiver object instance with a decorator object that talks to ham Radio Deluxe
-        result.reset (new HRDTransceiver {std::move (basic_transceiver), params.network_port, PTT_method_CAT == params.ptt_type, params.audio_source, params.poll_interval});
+        result.reset (new HRDTransceiver {std::move (basic_transceiver), params.network_port, PTT_method_CAT == params.ptt_type, params.poll_interval});
         if (target_thread)
           {
             result->moveToThread (target_thread);
@@ -132,8 +134,9 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
 #if defined (WIN32)
     case OmniRigOneId:
       {
-        std::unique_ptr<TransceiverBase> basic_transceiver;
-        if (PTT_method_CAT != params.ptt_type && "CAT" != params.ptt_port)
+        // we start with a dummy HamlibTransceiver object instance that can support direct PTT
+        std::unique_ptr<TransceiverBase> basic_transceiver {new HamlibTransceiver {params.ptt_type, params.ptt_port}};
+        if (target_thread)
           {
             // we start with a dummy HamlibTransceiver object instance that can support direct PTT
             basic_transceiver.reset (new HamlibTransceiver {params.ptt_type, params.ptt_port});
@@ -154,8 +157,9 @@ std::unique_ptr<Transceiver> TransceiverFactory::create (ParameterPack const& pa
 
     case OmniRigTwoId:
       {
-        std::unique_ptr<TransceiverBase> basic_transceiver;
-        if (PTT_method_CAT != params.ptt_type && "CAT" != params.ptt_port)
+        // we start with a dummy HamlibTransceiver object instance that can support direct PTT
+        std::unique_ptr<TransceiverBase> basic_transceiver {new HamlibTransceiver {params.ptt_type, params.ptt_port}};
+        if (target_thread)
           {
             // we start with a dummy HamlibTransceiver object instance that can support direct PTT
             basic_transceiver.reset (new HamlibTransceiver {params.ptt_type, params.ptt_port});

@@ -20,8 +20,8 @@ class QDir;
 class TransceiverFactory
   : public QObject
 {
-  Q_OBJECT
-  Q_ENUMS (DataBits StopBits Handshake PTTMethod TXAudioSource SplitMode)
+  Q_OBJECT;
+  Q_ENUMS (DataBits StopBits Handshake PTTMethod TXAudioSource SplitMode);
 
 public:
   //
@@ -69,7 +69,6 @@ public:
   enum StopBits {one_stop_bit = 1, two_stop_bits};
   Q_ENUM (StopBits)
   enum Handshake {handshake_none, handshake_XonXoff, handshake_hardware};
-  Q_ENUM (Handshake)
   enum PTTMethod {PTT_method_VOX, PTT_method_CAT, PTT_method_DTR, PTT_method_RTS};
   Q_ENUM (PTTMethod)
   enum TXAudioSource {TX_audio_source_front, TX_audio_source_rear};
@@ -99,44 +98,39 @@ public:
     QString rig_name;           // from supported_transceivers () key
     QString serial_port;        // serial port device name or empty
     QString network_port;       // hostname:port or empty
-    QString usb_port;           // [vid[:pid[:vendor[:product]]]]
     int baud;
     DataBits data_bits;
     StopBits stop_bits;
     Handshake handshake;
-    bool force_dtr;
-    bool dtr_high;              // to power interface
-    bool force_rts;
-    bool rts_high;              // to power interface
-    PTTMethod ptt_type;         // "CAT" | "DTR" | "RTS" | "VOX"
-    TXAudioSource audio_source; // some rigs allow audio routing
-                                // to Mic/Data connector
-    SplitMode split_mode;       // how to support split TX mode
-    QString ptt_port;           // serial port device name or special
-                                // value "CAT"
-    int poll_interval;          // in seconds for interfaces that
-                                // require polling for state changes
+    bool force_line_control;
+    bool dtr_high;                  // to power interface
+    bool rts_high;                  // to power interface
+    PTTMethod ptt_type;             // "CAT" | "DTR" | "RTS" | "VOX"
+    TXAudioSource audio_source;     // some rigs allow audio routing
+                                    // to Mic/Data connector
+    SplitMode split_mode;           // how to support split TX mode
+    QString ptt_port;         // serial port device name or special
+                              // value "CAT"
+    int poll_interval;        // in seconds for interfaces that
+                              // require polling for state changes
 
     bool operator == (ParameterPack const& rhs) const
     {
       return rhs.rig_name == rig_name
         && rhs.serial_port == serial_port
         && rhs.network_port == network_port
-        && rhs.usb_port == usb_port
         && rhs.baud == baud
         && rhs.data_bits == data_bits
         && rhs.stop_bits == stop_bits
         && rhs.handshake == handshake
-        && rhs.force_dtr == force_dtr
+        && rhs.force_line_control == force_line_control
         && rhs.dtr_high == dtr_high
-        && rhs.force_rts == force_rts
         && rhs.rts_high == rts_high
         && rhs.ptt_type == ptt_type
         && rhs.audio_source == audio_source
         && rhs.split_mode == split_mode
         && rhs.ptt_port == ptt_port
-        && rhs.poll_interval == poll_interval
-        ;
+        && rhs.poll_interval == poll_interval;
     }
   };
 

@@ -7,22 +7,34 @@
 #include <QThread>
 #include <QDebug>
 
-#include "moc_TransceiverBase.cpp"
-
 namespace
 {
   auto const unexpected = TransceiverBase::tr ("Unexpected rig error");
 }
 
-void TransceiverBase::start (unsigned sequence_number) noexcept
+void TransceiverBase::start () noexcept
 {
   QString message;
   try
     {
-      may_update u {this, true};
-      shutdown ();
-      startup ();
-      last_sequence_number_ = sequence_number;
+      if (state_.online ())
+        {
+          try
+            {
+              // try and ensure PTT isn't left set
+              do_ptt (false);
+              do_post_ptt (false);
+            }
+          catch (...)
+            {
+              // don't care about exceptions
+            }
+          do_stop ();
+          do_post_stop ();
+        }
+      do_start ();
+      do_post_start ();
+      state_.online (true);
     }
   catch (std::exception const& e)
     {
@@ -172,7 +184,22 @@ void TransceiverBase::stop () noexcept
   QString message;
   try
     {
-      shutdown ();
+      if (state_.online ())
+        {
+          try
+            {
+              // try and ensure PTT isn't left set
+              do_ptt (false);
+              do_post_ptt (false);
+            }
+          catch (...)
+            {
+              // don't care about exceptions
+            }
+        }
+      do_stop ();
+      do_post_stop ();
+      state_.online (false);
     }
   catch (std::exception const& e)
     {
@@ -192,40 +219,175 @@ void TransceiverBase::stop () noexcept
     }
 }
 
+void TransceiverBase::frequency (Frequency f, MODE m) noexcept
+{
+  QString message;
+  try
+    {
+      if (state_.online ())
+        {
+          do_frequency (f, m);
+          do_post_frequency (f, m);
+        }
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
+    }
+  catch (...)
+    {
+      message = unexpected;
+    }
+  if (!message.isEmpty ())
+    {
+      offline (message);
+    }
+}
+
+void TransceiverBase::tx_frequency (Frequency tx, bool rationalise_mode) noexcept
+{
+  QString message;
+  try
+    {
+      if (state_.online ())
+        {
+          do_tx_frequency (tx, rationalise_mode);
+          do_post_tx_frequency (tx, rationalise_mode);
+        }
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
+    }
+  catch (...)
+    {
+      message = unexpected;
+    }
+  if (!message.isEmpty ())
+    {
+      offline (message);
+    }
+}
+
+void TransceiverBase::mode (MODE m, bool rationalise) noexcept
+{
+  QString message;
+  try
+    {
+      if (state_.online ())
+        {
+          do_mode (m, rationalise);
+          do_post_mode (m, rationalise);
+        }
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
+    }
+  catch (...)
+    {
+      message = unexpected;
+    }
+  if (!message.isEmpty ())
+    {
+      offline (message);
+    }
+}
+
+void TransceiverBase::ptt (bool on) noexcept
+{
+  QString message;
+  try
+    {
+      if (state_.online ())
+        {
+          do_ptt (on);
+          do_post_ptt (on);
+        }
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
+    }
+  catch (...)
+    {
+      message = unexpected;
+    }
+  if (!message.isEmpty ())
+    {
+      offline (message);
+    }
+}
+
+void TransceiverBase::sync (bool force_signal) noexcept
+{
+  QString message;
+  try
+    {
+      if (state_.online ())
+        {
+          do_sync (force_signal);
+        }
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
+    }
+  catch (...)
+    {
+      message = unexpected;
+    }
+  if (!message.isEmpty ())
+    {
+      offline (message);
+    }
+}
+
 void TransceiverBase::update_rx_frequency (Frequency rx)
 {
-  actual_.frequency (rx);
-  requested_.frequency (rx);    // track rig changes
+  state_.frequency (rx);
 }
 
 void TransceiverBase::update_other_frequency (Frequency tx)
 {
-  actual_.tx_frequency (tx);
+  state_.tx_frequency (tx);
 }
 
 void TransceiverBase::update_split (bool state)
 {
-  actual_.split (state);
+  state_.split (state);
 }
 
 void TransceiverBase::update_mode (MODE m)
 {
-  actual_.mode (m);
-  requested_.mode (m);    // track rig changes
+  state_.mode (m);
 }
 
 void TransceiverBase::update_PTT (bool state)
 {
-  actual_.ptt (state);
+  auto prior = state_.ptt ();
+  state_.ptt (state);
+  if (state != prior)
+    {
+      // always signal PTT changes because some MainWindow logic
+      // depends on it
+      update_complete ();
+    }
 }
 
-void TransceiverBase::update_complete (bool force_signal)
+void TransceiverBase::updated ()
+  {
+    if (do_pre_update ())
+      {
+        Q_EMIT update (state_);
+      }
+  }
+
+void TransceiverBase::update_complete ()
 {
-  if ((do_pre_update () && actual_ != last_) || force_signal)
-    {
-      Q_EMIT update (actual_, last_sequence_number_);
-      last_ = actual_;
-    }
+  // Use a timer to ensure that the calling function completes before
+  // the Transceiver::update signal is triggered.
+  QTimer::singleShot (0, this, SLOT (updated ()));
 }
 
 void TransceiverBase::offline (QString const& reason)
@@ -233,10 +395,30 @@ void TransceiverBase::offline (QString const& reason)
   Q_EMIT failure (reason);
   try
     {
-      shutdown ();
+      if (state_.online ())
+        {
+          try
+            {
+              // try and ensure PTT isn't left set
+              do_ptt (false);
+              do_post_ptt (false);
+            }
+          catch (...)
+            {
+              // don't care about exceptions
+            }
+        }
+      do_stop ();
+      do_post_stop ();
+      state_.online (false);
+    }
+  catch (std::exception const& e)
+    {
+      message = e.what ();
     }
   catch (...)
     {
       // don't care
     }
+  Q_EMIT failure (reason + '\n' + message);
 }

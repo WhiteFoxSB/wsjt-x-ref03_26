@@ -1,7 +1,3 @@
-set (LANGUAGES
-  en
-  )
-
 set (common_SRCS
   common/communication.adoc
   common/license.adoc
@@ -9,234 +5,159 @@ set (common_SRCS
   )
 
 set (UG_SRCS
-  docinfo.html
-  docinfo.xml
-  acknowledgements.adoc
-  astro_data.adoc
-  config-details.adoc
-  controls-functions-center.adoc
-  controls-functions-left.adoc
-  controls-functions-main-window.adoc
-  controls-functions-menus.adoc
-  controls-functions-messages.adoc
-  controls-functions-status-bar.adoc
-  controls-functions-wide-graph.adoc
-  cooperating-programs.adoc
-  decoder_notes.adoc
-  faq.adoc
-  font-sizes.adoc
-  install-from-source.adoc
-  install-linux.adoc
-  install-mac.adoc
-  install-windows.adoc
-  introduction.adoc
-  measurement_tools.adoc
-  protocols.adoc
-  logging.adoc
-  make-qso.adoc
-  measurement_tools.adoc
-  new_features.adoc
-  platform-dependencies.adoc
-  protocols.adoc
-  settings-advanced.adoc
-  settings-audio.adoc
-  settings-colors.adoc
-  settings-frequencies.adoc
-  settings-general.adoc
-  settings-radio.adoc
-  settings-reporting.adoc
-  settings-txmacros.adoc
-  support.adoc
-  system-requirements.adoc
-  transceiver-setup.adoc
-  tutorial-example1.adoc
-  tutorial-example2.adoc
-  tutorial-example3.adoc
-  tutorial-main-window.adoc
-  tutorial-wide-graph-settings.adoc
-  utilities.adoc
-  vhf-features.adoc
-  wsjtx-main.adoc
-  wspr.adoc
+  user_guide/acknowledgements.adoc
+  user_guide/install-from-source.adoc
+  user_guide/rig-config-drake.adoc
+  user_guide/settings-radio.adoc
+  user_guide/compiling.adoc
+  user_guide/install-linux.adoc
+  user_guide/rig-config-elecraft.adoc
+  user_guide/settings-reporting.adoc
+  user_guide/config-details.adoc
+  user_guide/install-mac.adoc
+  user_guide/rig-config-flexrad.adoc
+  user_guide/settings-txmacros.adoc
+  user_guide/controls-functions-center.adoc
+  user_guide/install-windows.adoc
+  user_guide/rig-config-icom.adoc
+  user_guide/system-requirements.adoc
+  user_guide/controls-functions-left.adoc
+  user_guide/introduction.adoc
+  user_guide/rig-config-kenwood.adoc
+  user_guide/transceiver-setup.adoc
+  user_guide/controls-functions-main-window.adoc
+  user_guide/jt65-jt9-differences.adoc
+  user_guide/rig-config-main.adoc
+  user_guide/tutorial-example1.adoc
+  user_guide/controls-functions-menus.adoc
+  user_guide/jt65-protocol.adoc
+  user_guide/rig-config-softrock.adoc
+  user_guide/tutorial-example2.adoc
+  user_guide/controls-functions-messages.adoc
+  user_guide/jt9-protocol.adoc
+  user_guide/rig-config-template.adoc
+  user_guide/tutorial-main-window.adoc
+  user_guide/controls-functions-status-bar.adoc
+  user_guide/make-qso.adoc
+  user_guide/rig-config-tentec.adoc
+  user_guide/tutorial-wide-graph-settings.adoc
+  user_guide/controls-functions-wide-graph.adoc
+  user_guide/platform-dependencies.adoc
+  user_guide/rig-config-yaesu.adoc
+  user_guide/tx-rx.adoc
+  user_guide/coop-prgrms.adoc
+  user_guide/rig-config-adat.adoc
+  user_guide/settings-audio.adoc
+  user_guide/utilities.adoc
+  user_guide/faq.adoc
+  user_guide/rig-config-alinco.adoc
+  user_guide/settings-frequencies.adoc
+  user_guide/wsjtx-main.adoc
+  user_guide/font-sizes.adoc
+  user_guide/rig-config-aor.adoc
+  user_guide/settings-general.adoc
+  user_guide/cooperating-programs.adoc
+  user_guide/logging.adoc
+  user_guide/settings-colors.adoc
   )
 
 set (UG_IMGS
-  images/130610_2343-wav-80.png
-  images/170709_135615.wav.png
-  images/AstroData_2.png
-  images/Astronomical_data.png
-  images/auto-seq.png
-  images/band-settings.png
-  images/colors.png
-  images/config-menu.png
-  images/decode-menu.png
-  images/decodes.png
-  images/download_samples.png
-  images/file-menu.png
-  images/FreqCal.png
-  images/FreqCal_Graph.png
-  images/FreqCal_Results.png
-  images/freemsg.png
-  images/ft8_decodes.png
-  images/help-menu.png
-  images/JT4F.png
-  images/JT65B.png
-  images/keyboard-shortcuts.png
-  images/MSK144.png
-  images/QRA64.png
-  images/WSPR_WideGraphControls.png
-  images/WSPR_1a.png
-  images/WSPR_2.png
-  images/jtalert.png
-  images/keyboard-shortcuts.png
-  images/log-qso.png
-  images/MacAppMenu.png
-  images/main-ui.png
-  images/main-ui-controls.png
-  images/misc-controls-center.png
-  images/misc-main-ui.png
-  images/mode-menu.png
-  images/new-msg-box.png
-  images/psk-reporter.png
-  images/r3666-config-screen-80.png
-  images/r3666-main-ui-80.png
-  images/r4148-txmac-ui.png
-  images/RadioTab.png
-  images/reporting.png
-  images/save-menu.png
-  images/settings-advanced.png
-  images/settings-audio.png
-  images/settings-frequencies.png
-  images/settings-general.png
-  images/setup-menu.png
-  images/special-mouse-commands.png
-  images/status-bar-a.png
-  images/tools-menu.png
-  images/traditional-msg-box.png
-  images/tx-macros.png
-  images/VHF_controls.png
-  images/view-menu.png
-  images/wide-graph-controls.png
-
+  user_guide/images/130610_2343-wav-80.png
+  user_guide/images/freemsg.png
+  user_guide/images/misc-main-ui.png
+  user_guide/images/colors.png
+  user_guide/images/status-bar-a.png
+  user_guide/images/MacAppMenu.png
+  user_guide/images/help-menu.png
+  user_guide/images/mode-menu.png
+  user_guide/images/r4148-txmac-ui.png
+  user_guide/images/traditional-msg-box.png
+  user_guide/images/RadioTab.png
+  user_guide/images/keyboard-shortcuts.png
+  user_guide/images/new-msg-box.png
+  user_guide/images/save-menu.png
+  user_guide/images/tx-macros.png
+  user_guide/images/band-settings.png
+  user_guide/images/log-qso.png
+  user_guide/images/r3666-config-screen-80.png
+  user_guide/images/settings-audio.png
+  user_guide/images/view-menu.png
+  user_guide/images/decode-menu.png
+  user_guide/images/main-ui-1.5.png
+  user_guide/images/r3666-main-ui-80.png
+  user_guide/images/settings-ui.png
+  user_guide/images/wide-graph-controls.png
+  user_guide/images/decodes.png
+  user_guide/images/main-ui-controls.png
+  user_guide/images/reporting.png
+  user_guide/images/setup-menu.png
+  user_guide/images/file-menu.png
+  user_guide/images/misc-controls-center.png
+  user_guide/images/r4148-freq-ui.png
+  user_guide/images/special-mouse-commands.png
+  user_guide/images/psk-reporter.png
+  user_guide/images/jtalert.png
 )
 
-find_program (ASCIIDOCTOR_EXECUTABLE NAMES asciidoctor)
-if (NOT ASCIIDOCTOR_EXECUTABLE)
-  message (FATAL_ERROR "asciidoctor is required to build the documentation
+find_package (PythonInterp 2.4 REQUIRED)
+if (PYTHON_VERSION_STRING VERSION_GREATER 2.9.9)
+  message (FATAL_ERROR "The asciidoc package requires a Python version less than 3
 
-Building the documenation may optionally be turned off by setting the CMake
+Use CMAKE_PREFIX_PATH to point to an earlier version or install one,
+you can also skip building the documentation by switching the option
+WSJT_GENERATE_DOCS to OFF.")
+endif (PYTHON_VERSION_STRING VERSION_GREATER 2.9.9)
+
+find_program (ASCIIDOC_EXECUTABLE NAMES asciidoc asciidoc.py)
+if (NOT ASCIIDOC_EXECUTABLE)
+  message (FATAL_ERROR "Asciidoc is required to build the documentation
+
+Building the documenation may optionally be tured off by setting the CMake
 option WSJT_GENERATE_DOCS to OFF.")
-endif (NOT ASCIIDOCTOR_EXECUTABLE)
-
-find_program (FOPUB_EXECUTABLE NAMES fopub)
+endif (NOT ASCIIDOC_EXECUTABLE)
 
 include (CMakeParseArguments)
 
-# generate a document from asciidoc text files(s)
+# generate an HTML document from asciidoc text files(s)
 #
-# HTML - generate an HTML document
-# PDF - generate a PDF document
+# HTML - variable for output file ${CMAKE_CURRENT_BINARY_DIR}/`$basename ${SOURCE}`.html
 # SOURCE - top level asciidoc file
-# ASCIIDOCTOR_OPTIONS - asciidoctor command options
+# ASCIIDOC_OPTIONS - asciidoc command options
 # DEPENDS - dependent files
-function (document)
-  cmake_parse_arguments (_args "HTML" "SOURCE;LANG;OUTPUT" "ASCIIDOCTOR_OPTIONS;PDF;DEPENDS" ${ARGN})
-  get_filename_component (_source_path ${_args_SOURCE} PATH)
-  get_filename_component (_source_name ${_args_SOURCE} NAME)
-  get_filename_component (_output_name_we ${_args_SOURCE} NAME_WE)
-
-  # HTML
-  if (${_args_HTML})
-    set (_html_file ${CMAKE_CURRENT_BINARY_DIR}/${_output_name_we}_${lang}.html)
-    add_custom_command (
-      OUTPUT ${_html_file}
-      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${_source_path}/${lang}
-      COMMAND ${ASCIIDOCTOR_EXECUTABLE} ${_args_ASCIIDOCTOR_OPTIONS}
-      -b html5
-      -a VERSION_MAJOR=${WSJTX_VERSION_MAJOR}
-      -a VERSION_MINOR=${WSJTX_VERSION_MINOR}
-      -a VERSION_PATCH=${WSJTX_VERSION_PATCH}
-      -a VERSION=${wsjtx_VERSION}
-      --out-file=${_html_file} ${_source_name}
-      DEPENDS ${_args_DEPENDS}
-      COMMENT "Generating ${_html_file}"
-      )
-    list (APPEND _output_files ${_html_file})
-  endif (${_args_HTML})
-
-  # PDF
-  if (_args_PDF AND EXISTS ${FOPUB_EXECUTABLE})
-    set (_docbook_file ${CMAKE_CURRENT_BINARY_DIR}/${_output_name_we}_${lang}.xml)
-    set (_pdf_file_we ${CMAKE_CURRENT_BINARY_DIR}/${_output_name_we}_${lang})
-    if (${lang} MATCHES "^(en|es|fr)$") # en-us, fr-ca and es-{mx,co} use US-Letter or equivalent
-      set (_usl_commands
-	COMMAND ${FOPUB_EXECUTABLE} ARGS ${_docbook_file} ${_args_PDF} -param paper.type USLetter
-	COMMAND ${CMAKE_COMMAND} ARGS -E rename ${_pdf_file_we}.pdf '${_pdf_file_we} \(USLetter\).pdf'
-	)
-      list (APPEND _output_files "${_pdf_file_we} (USLetter).pdf")
-    endif ()
-    list (APPEND _output_files "${_pdf_file_we}.pdf")
-    add_custom_command (
-      OUTPUT ${_docbook_file} ${_output_files}
-      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${_source_path}/${lang}
-      COMMAND ${ASCIIDOCTOR_EXECUTABLE} ARGS ${_args_ASCIIDOCTOR_OPTIONS}
-      -b docbook
-      -a data-uri!
-      -a VERSION_MAJOR=${WSJTX_VERSION_MAJOR}
-      -a VERSION_MINOR=${WSJTX_VERSION_MINOR}
-      -a VERSION_PATCH=${WSJTX_VERSION_PATCH}
-      -a VERSION=${wsjtx_VERSION}
-      -D ${CMAKE_CURRENT_BINARY_DIR}
-      -o ${_docbook_file} ${_source_name}
-      ${_usl_commands}
-      COMMAND ${FOPUB_EXECUTABLE} ARGS ${_docbook_file} ${_args_PDF} -param paper.type A4
-      COMMAND ${CMAKE_COMMAND} ARGS -E rename ${_pdf_file_we}.pdf '${_pdf_file_we}.pdf'
-      DEPENDS ${_args_DEPENDS}
-      COMMENT "Generating ${_output_files}"
-      )
-  endif (_args_PDF AND EXISTS ${FOPUB_EXECUTABLE})
-
-  set (${_args_OUTPUT} ${_output_files} PARENT_SCOPE)
-endfunction (document)
-
-set (htmls)
-set (pdfs)
-foreach (lang ${LANGUAGES})
-  set (_sources)
-  foreach (_src ${UG_SRCS} ${UG_IMGS})
-    list (APPEND _sources "user_guide/${lang}/${_src}")
-  endforeach ()
-  document(
-    HTML
-    SOURCE user_guide/wsjtx-main.adoc
-    LANG "${lang}"
-    OUTPUT html
-    ASCIIDOCTOR_OPTIONS -d book -a data-uri -a toc=left -a max-width=1024px
-    DEPENDS ${common_SRCS} ${_sources}
+function (html_document)
+  cmake_parse_arguments (args "" "SOURCE;HTML" "ASCIIDOC_OPTIONS;DEPENDS" ${ARGN})
+  get_filename_component (_output_name_we ${args_SOURCE} NAME_WE)
+  get_filename_component (_path ${args_SOURCE} PATH)
+  set (_doc_file ${CMAKE_CURRENT_BINARY_DIR}/${_output_name_we}.html)
+  add_custom_command (
+    OUTPUT ${_doc_file}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${path}
+    COMMAND ${PYTHON_EXECUTABLE} ARGS ${ASCIIDOC_EXECUTABLE} ${args_ASCIIDOC_OPTIONS} --out-file=${CMAKE_CURRENT_BINARY_DIR}/${_output_name_we}.html ${args_SOURCE}
+    DEPENDS ${args_DEPENDS}
+    COMMENT "Generating ${_doc_file}"
     )
-  document(
-    PDF -param body.font.master 11 -param body.font.family "'Noto Sans, Helvetica, sans-serif'" -param title.font.family "'Noto Serif, Times New Roman, serif'" -param page.margin.inner 1cm -param page.margin.outer 1cm -param page.margin.top 0.75cm -param page.margin.bottom 0.5cm -param generate.toc 0
-    SOURCE user_guide/wsjtx-main.adoc
-    LANG "${lang}"
-    OUTPUT pdf
-    ASCIIDOCTOR_OPTIONS -d book
-    DEPENDS ${common_SRCS} ${_sources}
-    )
-  list (APPEND htmls "${html}")
-  list (APPEND pdfs "${pdf}")
-endforeach ()
+  set (${args_HTML} ${_doc_file} PARENT_SCOPE)
+endfunction (html_document)
 
-add_custom_target (docs ALL DEPENDS ${htmls} ${pdfs})
+configure_file (wsjtx.conf.in wsjtx.conf.out)
+# copy the file to the final location only if the generated output
+# changes reduces needless rebuilds
+execute_process (
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different wsjtx.conf.out wsjtx.conf
+  )
 
-foreach (_html ${htmls})
-  get_filename_component (_path ${_html} PATH)
-  get_filename_component (_nwe ${_html} NAME_WE)
-  get_filename_component (_ext ${_html} EXT)
-  string (REGEX REPLACE "_en$" "" _nwe ${_nwe})
-  install (FILES
-    ${_html}
-    DESTINATION ${CMAKE_INSTALL_DOCDIR}
-    RENAME ${_nwe}-${wsjtx_VERSION}${_ext}
-    #COMPONENT runtime
-    )
-endforeach ()
+html_document(
+  HTML user_guide
+  SOURCE user_guide/wsjtx-main.adoc
+  ASCIIDOC_OPTIONS -a data-uri -a toc2 -a max-width=1024px --conf-file=${CMAKE_CURRENT_BINARY_DIR}/wsjtx.conf --backend=xhtml11 --theme wsjt
+  DEPENDS ${common_SRCS} ${UG_SRCS} ${UG_IMGS} wsjtx.conf.in theme/wsjt/wsjt.css
+  )
+add_custom_target (docs ALL DEPENDS ${user_guide})
+
+install (FILES
+  ${user_guide}
+  DESTINATION ${WSJT_SHARE_DESTINATION}/${WSJT_DOC_DESTINATION}
+  RENAME ${PROJECT_MANUAL}
+  #COMPONENT runtime
+  )
