@@ -1,44 +1,54 @@
-#ifndef SOUNDOUT_H
-#define SOUNDOUT_H
-#include <QtCore>
-#include <QDebug>
+// -*- Mode: C++ -*-
+#ifndef SOUNDOUT_H__
+#define SOUNDOUT_H__
 
-// An instance of this thread sends audio data to a specified soundcard.
-// Output can be muted while underway, preserving waveform timing when
-// transmission is resumed.
+#include <QObject>
+#include <QString>
+#include <QAudioOutput>
+#include <QAudioDeviceInfo>
 
-class SoundOutThread : public QThread
+class QAudioDeviceInfo;
+
+// An instance of this sends audio data to a specified soundcard.
+
+class SoundOutput
+  : public QObject
 {
-  Q_OBJECT
-
-protected:
-  virtual void run();
-
+  Q_OBJECT;
+  
 public:
-// Constructs (but does not start) a SoundOutThread
-  SoundOutThread()
-    :   quitExecution(false)           // Initialize some private members
-    ,   m_rate(0)
-    ,   m_nwave(48*11025)
-    ,   m_txOK(false)
-    ,   m_txMute(false)
+  SoundOutput ()
+    : m_msBuffered {0u}
+    , m_volume {1.0}
   {
   }
 
-public:
-  void setOutputDevice(qint32 n);
-  void setPeriod(int n);
-  bool quitExecution;           //If true, thread exits gracefully
+  qreal attenuation () const;
 
+public Q_SLOTS:
+  void setFormat (QAudioDeviceInfo const& device, unsigned channels, unsigned msBuffered = 0u);
+  void restart (QIODevice *);
+  void suspend ();
+  void resume ();
+  void reset ();
+  void stop ();
+  void setAttenuation (qreal);	/* unsigned */
+  void resetAttenuation ();	/* to zero */
+  
+Q_SIGNALS:
+  void error (QString message) const;
+  void status (QString message) const;
 
-// Private members
 private:
-  double  m_rate;               //Sample rate
-  qint32  m_nDevOut;            //Output device number
-  qint32  m_nwave;              //Length of wave file
-  qint32  m_TRperiod;           //T/R period (30 or 60 s)
-  bool    m_txOK;               //Enable Tx audio
-  bool    m_txMute;             //Mute temporarily
+  bool audioError () const;
+
+private Q_SLOTS:
+  void handleStateChanged (QAudio::State);
+
+private:
+  QScopedPointer<QAudioOutput> m_stream;
+  unsigned m_msBuffered;
+  qreal m_volume;
 };
 
 #endif

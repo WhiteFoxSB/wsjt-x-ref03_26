@@ -1,19 +1,22 @@
-subroutine deep65(s3,mode65,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
+subroutine deep4(sym0,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
 
-  use timer_module, only: timer
-  parameter (MAXCALLS=10000,MAXRPT=63)
-  real s3(64,63)
-  character callsign*12,grid*4,message*22,hisgrid*6,c*1,ceme*3
+! Deep search routine for JT4
+
+  use prog_args
+  parameter (MAXCALLS=7000,MAXRPT=63)
+  real*4 sym0(206),sym(206)
+  character callsign*12,grid*4,message*22,hisgrid*6,ceme*3
   character*12 mycall,hiscall
-  character*22 decoded,bestmsg
+  character mycall0*12,hiscall0*12,hisgrid0*6
+  character*22 decoded
   character*22 testmsg(2*MAXCALLS + 2 + MAXRPT)
   character*15 callgrid(MAXCALLS)
   character*180 line
   character*4 rpt(MAXRPT)
-  integer ncode(63,2*MAXCALLS + 2 + MAXRPT)
+  integer ncode(206)
+  real*4   code(206,2*MAXCALLS + 2 + MAXRPT)
   real pp(2*MAXCALLS + 2 + MAXRPT)
-  common/mrscom/ mrs(63),mrs2(63)
-  common/c3com/ mcall3a
+  data neme0/-99/
   data rpt/'-01','-02','-03','-04','-05',          &
            '-06','-07','-08','-09','-10',          &
            '-11','-12','-13','-14','-15',          &
@@ -27,13 +30,13 @@ subroutine deep65(s3,mode65,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
            'R-21','R-22','R-23','R-24','R-25',     &
            'R-26','R-27','R-28','R-29','R-30',     &
            'RO','RRR','73'/
-  save
+  save mycall0,hiscall0,hisgrid0,neme0,ntot,code,testmsg
 
-  if(mcall3a.eq.0) go to 30
+  sym=sym0
+  if(mycall.eq.mycall0 .and. hiscall.eq.hiscall0 .and.         &
+       hisgrid.eq.hisgrid0 .and. neme.eq.neme0) go to 30
 
-  call timer('deep65a ',0)
-  mcall3a=0
-  rewind 23
+  open(23,file=trim(data_dir)//'/CALL3.TXT',status='unknown')
   k=0
   icall=0
   do n=1,MAXCALLS
@@ -77,7 +80,7 @@ subroutine deep65(s3,mode65,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
 
      mz=1
 ! Allow MyCall + HisCall + rpt (?)
-     if(n.eq.1 .and. j3.lt.1 .and. j4.lt.1 .and. callsign(1:6).ne.'      ')  &
+     if(n.eq.1 .and. j3.lt.1 .and. j4.lt.1 .and. callsign(1:6).ne.'      ') &
           mz=MAXRPT+1
      do m=1,mz
         if(m.gt.1) grid=rpt(m-1)
@@ -85,43 +88,48 @@ subroutine deep65(s3,mode65,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
         message=mycall(1:j1)//' '//callgrid(icall)
         k=k+1
         testmsg(k)=message
-        call encode65(message,ncode(1,k))
-        
+        call encode4(message,ncode)
+        code(1:206,k)=2*ncode(1:206)-1
+        if(n.ge.2) then
 ! Insert CQ message
-        if(j4.lt.1) callgrid(icall)=callsign(1:j2)//' '//grid
-        message='CQ '//callgrid(icall)
-        k=k+1
-        testmsg(k)=message
-        call encode65(message,ncode(1,k))
+           if(j4.lt.1) callgrid(icall)=callsign(1:j2)//' '//grid
+           message='CQ '//callgrid(icall)
+           k=k+1
+           testmsg(k)=message
+           call encode4(message,ncode)
+        code(1:206,k)=2*ncode(1:206)-1
+        endif
      enddo
 10   continue
   enddo
 
 20 continue
+  close(23)
   ntot=k
-  call timer('deep65a ',1)
 
-30 continue
-  call timer('deep65b ',0)
-  ref0=0.
-  do j=1,63
-     ref0=ref0 + s3(mrs(j),j)
+30 mycall0=mycall
+  hiscall0=hiscall
+  hisgrid0=hisgrid
+  neme0=neme
+
+  sq=0.
+  do j=1,206
+     sq=sq + sym(j)**2
   enddo
+  rms=sqrt(sq/206.0)
+  sym=sym/rms
 
   p1=-1.e30
   do k=1,ntot
      pp(k)=0.
-     if(k.ge.2 .and. k.le.64 .and. flip.lt.0.0) cycle
+! Should re-instate the following:
+!     if(k.ge.2 .and. k.le.64 .and. flip.gt.0.0) cycle   
 ! Test all messages if flip=+1; skip the CQ messages if flip=-1.
      if(flip.gt.0.0 .or. testmsg(k)(1:3).ne.'CQ ') then
-        sum=0.
-        ref=ref0
-        do j=1,63
-           i=ncode(j,k)+1
-           sum=sum + s3(i,j)
-           if(i.eq.mrs(j)) ref=ref - s3(i,j) + s3(mrs2(j),j)
+        p=0.
+        do j=1,206
+           p=p + code(j,k)*sym(j)
         enddo
-        p=sum/ref
         pp(k)=p
         if(p.gt.p1) then
            p1=p
@@ -133,38 +141,30 @@ subroutine deep65(s3,mode65,neme,flip,mycall,hiscall,hisgrid,decoded,qual)
 
   p2=-1.e30
   do i=1,ntot
-     if(pp(i).gt.p2 .and. testmsg(i).ne.bestmsg) p2=pp(i)
+     if(pp(i).gt.p2 .and. testmsg(i).ne.testmsg(ip1)) p2=pp(i)
   enddo
 
-  if(mode65.eq.1) bias=max(1.12*p2,0.335)
-  if(mode65.eq.2) bias=max(1.08*p2,0.405)
-  if(mode65.ge.4) bias=max(1.04*p2,0.505)
+  qual=p1-max(1.15*p2,70.0)
 
-  if(p2.eq.p1 .and. p1.ne.-1.e30) then
-     open(77,file='error.log',status='unknown',access='append')
-     write(77,*) p1,p2,ip1,bestmsg
-     close(77)
-  endif
-
-  qual=100.0*(p1-bias)
-
-  decoded='                      '
-  c=' '
+! ### DO NOT REMOVE ### 
+  rewind 77
+  if(ip1.ge.1 .and. ip1.le.2*MAXCALLS+2+MAXRPT) write(77,1001) p1,p2,ntot,   &
+       rms,qual,ip1,testmsg(ip1)
+1001 format(2f8.2,i8,2f8.2,i6,2x,a22)
+  call flush(77)
 
   if(qual.gt.1.0) then
-     if(qual.lt.6.0) c='?'
      decoded=testmsg(ip1)
   else
+     decoded='                      '
      qual=0.
   endif
-  decoded(22:22)=c
 
 ! Make sure everything is upper case.
   do i=1,22
      if(decoded(i:i).ge.'a' .and. decoded(i:i).le.'z')                &
           decoded(i:i)=char(ichar(decoded(i:i))-32)
   enddo
-  call timer('deep65b ',1)
 
   return
-end subroutine deep65
+end subroutine deep4

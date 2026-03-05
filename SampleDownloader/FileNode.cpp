@@ -6,7 +6,7 @@
 #include <QFileInfo>
 
 #include "Directory.hpp"
-#include "widgets/MessageBox.hpp"
+#include "MessageBox.hpp"
 
 FileNode::FileNode (QTreeWidgetItem * parent
                     , QNetworkAccessManager * network_manager
@@ -27,12 +27,7 @@ FileNode::FileNode (QTreeWidgetItem * parent
 
 void FileNode::error (QString const& title, QString const& message)
 {
-  if (MessageBox::Retry == MessageBox::warning_message (treeWidget (), title, message
-                                                        , QString {}, MessageBox::Cancel | MessageBox::Retry
-                                                        , MessageBox::Cancel))
-    {
-      sync (true);
-    }
+  MessageBox::warning_message (treeWidget (), title, message);
 }
 
 bool FileNode::sync (bool local)

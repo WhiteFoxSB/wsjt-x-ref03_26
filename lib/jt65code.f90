@@ -4,10 +4,9 @@ program JT65code
 ! Reed Solomon encoding, and other necessary details of the JT65
 ! protocol.
 
-  use packjt
-  character*22 msg,msgchk,msg0,msg1,decoded,cok*3,bad*1,msgtype*10,expected
-  integer dgen(12),sent(63),tmp(63),recd(12),era(51)
-  include 'testmsg.f90'
+  character*22 testmsg(26)
+  character*22 msg,msg0,msg1,decoded,cok*3,bad*1,msgtype*10
+  integer dgen(12),sent(63),recd(12),era(51)
 
   nargs=iargc()
   if(nargs.ne.1) then
@@ -17,35 +16,43 @@ program JT65code
   endif
 
   call getarg(1,msg)                     !Get message from command line
-  msgchk=msg
-  call fmtmsg(msgchk,iz)
   nmsg=1
   if(msg(1:2).eq."-t") then
-     if (NTEST+5 > MAXTEST) then
-        write(*,*) "NTEST exceed MAXTEST"
-     endif
-     testmsg(NTEST+1)="KA1ABC WB9XYZ EN34 OOO"
-     testmsg(NTEST+2)="KA1ABC WB9XYZ OOO"
-     testmsg(NTEST+3)="RO"
-     testmsg(NTEST+4)="RRR"
-     testmsg(NTEST+5)="73"
-     testmsgchk(NTEST+1)="KA1ABC WB9XYZ EN34 OOO"
-     testmsgchk(NTEST+2)="KA1ABC WB9XYZ OOO"
-     testmsgchk(NTEST+3)="RO"
-     testmsgchk(NTEST+4)="RRR"
-     testmsgchk(NTEST+5)="73"
-     nmsg=NTEST+5
+     testmsg(1)="KA1ABC WB9XYZ EN34"
+     testmsg(2)="KA1ABC WB9XYZ EN34 OOO"
+     testmsg(3)="KA1ABC WB9XYZ RO"
+     testmsg(4)="KA1ABC WB9XYZ -21"
+     testmsg(5)="KA1ABC WB9XYZ R-19"
+     testmsg(6)="KA1ABC WB9XYZ RRR"
+     testmsg(7)="KA1ABC WB9XYZ 73"
+     testmsg(8)="KA1ABC WB9XYZ"
+     testmsg(9)="KA1ABC WB9XYZ OOO"
+     testmsg(10)="KA1ABC WB9XYZ RO"
+     testmsg(11)="ZL/KA1ABC WB9XYZ"
+     testmsg(12)="KA1ABC ZL/WB9XYZ"
+     testmsg(13)="KA1ABC/4 WB9XYZ"
+     testmsg(14)="KA1ABC WB9XYZ/4"
+     testmsg(15)="CQ ZL4/KA1ABC"
+     testmsg(16)="DE ZL4/KA1ABC"
+     testmsg(17)="QRZ ZL4/KA1ABC"
+     testmsg(18)="CQ WB9XYZ/VE4"
+     testmsg(19)="HELLO WORLD"
+     testmsg(20)="ZL4/KA1ABC 73"
+     testmsg(21)="RO"
+     testmsg(22)="RRR"
+     testmsg(23)="73"
+     testmsg(24)="KA1ABC XL/WB9XYZ"
+     testmsg(25)="KA1ABC WB9XYZ/W4"
+     testmsg(26)="123456789ABCDEFGH"
+     nmsg=26
   endif
 
   write(*,1010)
-1010 format("    Message                Decoded              Err? Type          Expected"/   &
-            76("-"))
+1010 format("Message                 Decoded                 Err?"/   &
+            "-----------------------------------------------------------------")
 
   do imsg=1,nmsg
-     if(nmsg.gt.1) then 
-        msg=testmsg(imsg)
-        msgchk=testmsgchk(imsg)
-     endif
+     if(nmsg.gt.1) msg=testmsg(imsg)
 
      call fmtmsg(msg,iz)                    !To upper, collapse mult blanks
      msg0=msg                               !Input message
@@ -61,7 +68,7 @@ program JT65code
         go to 10
      endif
 
-     call packmsg(msg1,dgen,itype) !Pack message into 12 six-bit bytes
+     call packmsg(msg1,dgen,itype)           !Pack message into 12 six-bit bytes
      msgtype=""
      if(itype.eq.1) msgtype="Std Msg"
      if(itype.eq.2) msgtype="Type 1 pfx"
@@ -73,23 +80,17 @@ program JT65code
      call rs_encode(dgen,sent)               !RS encode
      call interleave63(sent,1)               !Interleave channel symbols
      call graycode(sent,63,1,sent)           !Apply Gray code
-
-     call graycode(sent,63,-1,tmp)           !Remove Gray code
-     call interleave63(tmp,-1)               !Remove interleaving
-     call rs_decode(tmp,era,0,recd,nerr)     !Decode the message
+     call graycode(sent,63,-1,sent)
+     call interleave63(sent,-1)
+     call rs_decode(sent,era,0,recd,nerr)
      call unpackmsg(recd,decoded)            !Unpack the user message
      if(cok.eq."OOO") decoded(20:22)=cok
      call fmtmsg(decoded,iz)
 
-10   bad=" "
-     expected = 'EXACT'
-     if(decoded.ne.msg0) then
-        bad="*"
-        if(decoded(1:13).eq.msg0(1:13) .and.                             &
-             decoded(14:22).eq. '         ') expected = 'TRUNCATED'
-     endif
-     write(*,1020) imsg,msg0,decoded,bad,itype,msgtype,expected
-1020 format(i2,'.',1x,a22,1x,a22,1x,a1,i3,":",a10,2x,a22)
+10     bad=" "
+     if(decoded.ne.msg0) bad="*"
+     write(*,1020) msg0,decoded,bad,itype,msgtype
+1020 format(a22,2x,a22,3x,a1,i3,": ",a10)
   enddo
 
   if(nmsg.eq.1 .and. nspecial.eq.0) then

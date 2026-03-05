@@ -1,5 +1,3 @@
-// Status: edited
-
 _WSJT-X_ is programmed to cooperate closely with several other useful
 programs.  
 
@@ -28,6 +26,8 @@ logging programs, audio and visual alerts following a number of
 optional alert conditions (decoding of a new DXCC, new state, etc.),
 and convenient direct access to web services such as callsign lookup.
 
+image::jtalert.png[align="left",alt="JTAlert-X image"]
+
 * {alarmejt}, by F5JMH, is available only for Linux.  The program keeps
 its own logbook.  It fetches contact information from _WSJT-X_ and
 provides visual alerts for new DXCC entities and grid squares on the
@@ -37,11 +37,3 @@ current band, as well as other options.
 logging applications Aether, MacLoggerDX, RUMlog or RUMlogNG.  It
 checks QSO and QSL status of the call and DXCC entity, as well as many
 other features.
-
-* {n1mm_logger} is a free, full-feature contest logging application. It
-  is only available for Windows. _WSJT-X_ can send logged QSO
-  information to it via a network connection.
-
-* {writelog} is a non-free, full-feature contest logging
-  application. It is only available for Windows. _WSJT-X_ can send
-  logged QSO information to it via a network connection.

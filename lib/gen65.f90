@@ -1,10 +1,9 @@
-subroutine gen65(msg00,ichk,msgsent0,itone,itype) BIND(c)
+subroutine gen65(msg0,ichk,msgsent,itone,itype)
 
 ! Encodes a JT65 message to yieild itone(1:126)
 ! Temporarily, does not implement EME shorthands
 
   use packjt
-  character*1 msg00(23),msgsent0(23)
   character*22 msg0
   character*22 message          !Message to be generated
   character*22 msgsent          !Message as it will be received
@@ -22,15 +21,30 @@ subroutine gen65(msg00,ichk,msgsent0,itone,itype) BIND(c)
             1,1,1,1,1,1/
   save
 
+  message=msg0
   do i=1,22
-     msg0(i:i)=msg00(i)
+     if(ichar(message(i:i)).eq.0) then
+        message(i:)='                      '
+        exit
+     endif
   enddo
 
-  if(msg0(1:1).eq.'@') then
-     read(msg0(2:5),*,end=1,err=1) nfreq
-     go to 2
-1    nfreq=1000
-2    itone(1)=nfreq
+  do i=1,22                               !Strip leading blanks
+     if(message(1:1).ne.' ') exit
+     message=message(i+1:)
+  enddo
+
+  nspecial=0
+!  call chkmsg(message,cok,nspecial,flip)
+  if(nspecial.eq.0) then
+     call packmsg(message,dgen,itype)    !Pack message into 72 bits
+     call unpackmsg(dgen,msgsent)        !Unpack to get message sent
+     if(ichk.ne.0) go to 999             !Return if checking only
+
+     call rs_encode(dgen,sent)           !Apply Reed-Solomon code
+     call interleave63(sent,1)           !Apply interleaving
+     call graycode65(sent,63,1)          !Apply Gray code
+     nsym=126                            !Symbols per transmission
   else
      message=msg0
      do i=1,22
@@ -49,11 +63,11 @@ subroutine gen65(msg00,ichk,msgsent0,itone,itype) BIND(c)
      ntest=0
      if(flip.lt.0.0) ntest=1
      if(nspecial.eq.0) then
-        call packmsg(message,dgen,itype)    !Pack message into 72 bits
-        call unpackmsg(dgen,msgsent)        !Unpack to get message sent
+        call packmsg(message,dgen,itype,.false.) !Pack message into 72 bits
+        call unpackmsg(dgen,msgsent,.false.,'      ') !Unpack to get message sent
         msgsent(20:22)=cok
         call fmtmsg(msgsent,iz)
-        if(ichk.ne.0) go to 900             !Return if checking only
+        if(ichk.ne.0) go to 999             !Return if checking only
 
         call rs_encode(dgen,sent)           !Apply Reed-Solomon code
         call interleave63(sent,1)           !Apply interleaving
@@ -84,10 +98,5 @@ subroutine gen65(msg00,ichk,msgsent0,itone,itype) BIND(c)
      endif
   endif
 
-900 do i=1,22
-     msgsent0(i)=msgsent(i:i)
-  enddo
-  msgsent0(23)=char(0)
-
-  return
+999 return
 end subroutine gen65

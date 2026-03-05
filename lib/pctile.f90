@@ -1,21 +1,22 @@
 subroutine pctile(x,npts,npct,xpct)
 
-  real x(npts)
-  real,allocatable :: tmp(:)
+  parameter (NMAX=128*1024)
+  real*4 x(npts)
+  real*4 tmp(NMAX)
 
-  if(npts.lt.0 .or. npct.lt.0 .or. npct.gt.100) then
+  if(npts.le.0) then
      xpct=1.0
      go to 900
   endif
-  allocate(tmp(npts))
+  if(npts.gt.NMAX) stop
 
-  tmp=x
+  tmp(1:npts)=x
   call shell(npts,tmp)
   j=nint(npts*0.01*npct)
   if(j.lt.1) j=1
   if(j.gt.npts) j=npts
   xpct=tmp(j)
-  deallocate(tmp)
 
-900 return
+900 continue
+  return
 end subroutine pctile

@@ -34,15 +34,12 @@ void RemoteFile::local_file_path (QString const& name)
           QFile file {local_file_.absoluteFilePath ()};
           if (!file.rename (new_file.absoluteFilePath ()))
             {
-              if (listener_)
-                {
-                  listener_->error (tr ("File System Error")
-                                    , tr ("Cannot rename file:\n\"%1\"\nto: \"%2\"\nError(%3): %4")
-                                    .arg (file.fileName ())
-                                    .arg (new_file.absoluteFilePath ())
-                                    .arg (file.error ())
-                                    .arg (file.errorString ()));
-                }
+              listener_->error (tr ("File System Error")
+                                , tr ("Cannot rename file:\n\"%1\"\nto: \"%2\"\nError(%3): %4")
+                                .arg (file.fileName ())
+                                .arg (new_file.absoluteFilePath ())
+                                .arg (file.error ())
+                                .arg (file.errorString ()));
             }
         }
       std::swap (local_file_, new_file);
@@ -52,18 +49,15 @@ void RemoteFile::local_file_path (QString const& name)
 bool RemoteFile::local () const
 {
   auto is_local = (reply_ && !reply_->isFinished ()) || local_file_.exists ();
-  if (listener_)
+  if (is_local)
     {
-      if (is_local)
-        {
-          auto size = local_file_.size ();
-          listener_->download_progress (size, size);
-          listener_->download_finished (true);
-        }
-      else
-        {
-          listener_->download_progress (-1, 0);
-        }
+      auto size = local_file_.size ();
+      listener_->download_progress (size, size);
+      listener_->download_finished (true);
+    }
+  else
+    {
+      listener_->download_progress (-1, 0);
     }
   return is_local;
 }
@@ -98,19 +92,13 @@ bool RemoteFile::sync (QUrl const& url, bool local, bool force)
           auto path = local_file_.absoluteDir ();
           if (path.remove (local_file_.fileName ()))
             {
-              if (listener_)
-                {
-                  listener_->download_progress (-1, 0);
-                }
+              listener_->download_progress (-1, 0);
             }
           else
             {
-              if (listener_)
-                {
-                  listener_->error (tr ("File System Error")
-                                    , tr ("Cannot delete file:\n\"%1\"")
-                                    .arg (local_file_.absoluteFilePath ()));
-                }
+              listener_->error (tr ("File System Error")
+                                , tr ("Cannot delete file:\n\"%1\"")
+                                .arg (local_file_.absoluteFilePath ()));
               return false;
             }
           path.rmpath (".");
@@ -121,12 +109,10 @@ bool RemoteFile::sync (QUrl const& url, bool local, bool force)
 
 void RemoteFile::download (QUrl url)
 {
-#if QT_VERSION < QT_VERSION_CHECK(5, 15, 0)
   if (QNetworkAccessManager::Accessible != network_manager_->networkAccessible ()) {
     // try and recover network access for QNAM
     network_manager_->setNetworkAccessible (QNetworkAccessManager::Accessible);
   }
-#endif
 
   if (url.isValid () && (!QSslSocket::supportsSsl () || http_only_))
     {
@@ -151,13 +137,10 @@ void RemoteFile::download (QUrl url)
   connect (reply_.data (), &QNetworkReply::readyRead, this, &RemoteFile::store);
   connect (reply_.data (), &QNetworkReply::downloadProgress
            , [this] (qint64 bytes_received, qint64 total_bytes) {
-             if (listener_)
+             // report progress of wanted file
+             if (is_valid_)
                {
-                 // report progress of wanted file
-                 if (is_valid_)
-                   {
-                     listener_->download_progress (bytes_received, total_bytes);
-                   }
+                 listener_->download_progress (bytes_received, total_bytes);
                }
            });
 }
@@ -177,7 +160,7 @@ void RemoteFile::reply_finished ()
   QUrl redirect_url {reply_->attribute (QNetworkRequest::RedirectionTargetAttribute).toUrl ()};
   if (reply_->error () == QNetworkReply::NoError && !redirect_url.isEmpty ())
     {
-      if (!listener_ || listener_->redirect_request (redirect_url))
+      if (listener_->redirect_request (redirect_url))
         {
           if (++redirect_count_ < 10) // maintain sanity
             {
@@ -186,25 +169,19 @@ void RemoteFile::reply_finished ()
             }
           else
             {
-              if (listener_)
-                {
-                  listener_->download_finished (false);
-                  listener_->error (tr ("Network Error")
-                                    , tr ("Too many redirects: %1")
-                                    .arg (redirect_url.toDisplayString ()));
-                }
+              listener_->download_finished (false);
+              listener_->error (tr ("Network Error")
+                                , tr ("Too many redirects: %1")
+                                .arg (redirect_url.toDisplayString ()));
               is_valid_ = false; // reset
             }
         }
       else
         {
-          if (listener_)
-            {
-              listener_->download_finished (false);
-              listener_->error (tr ("Network Error")
-                                , tr ("Redirect not followed: %1")
-                                .arg (redirect_url.toDisplayString ()));
-            }
+          listener_->download_finished (false);
+          listener_->error (tr ("Network Error")
+                            , tr ("Redirect not followed: %1")
+                            .arg (redirect_url.toDisplayString ()));
           is_valid_ = false;    // reset
         }
     }
@@ -212,13 +189,10 @@ void RemoteFile::reply_finished ()
     {
       file_.cancelWriting ();
       file_.commit ();
-      if (listener_)
-        {
-          listener_->download_finished (false);
-        }
+      listener_->download_finished (false);
       is_valid_ = false;        // reset
       // report errors that are not due to abort
-      if (listener_ && QNetworkReply::OperationCanceledError != reply_->error ())
+      if (QNetworkReply::OperationCanceledError != reply_->error ())
         {
           listener_->error (tr ("Network Error"), reply_->errorString ());
         }
@@ -228,17 +202,11 @@ void RemoteFile::reply_finished ()
       auto path = QFileInfo {file_.fileName ()}.absoluteDir ();
       if (is_valid_ && !file_.commit ())
         {
-          if (listener_)
-            {
-              listener_->error (tr ("File System Error")
-                                , tr ("Cannot commit changes to:\n\"%1\"")
-                                .arg (file_.fileName ()));
-            }
+          listener_->error (tr ("File System Error")
+                            , tr ("Cannot commit changes to:\n\"%1\"")
+                            .arg (file_.fileName ()));
           path.rmpath (".");    // tidy empty directories
-          if (listener_)
-            {
-              listener_->download_finished (false);
-            }
+          listener_->download_finished (false);
           is_valid_ = false;    // reset
         }
       else
@@ -251,10 +219,7 @@ void RemoteFile::reply_finished ()
             }
           else
             {
-              if (listener_)
-                {
-                  listener_->download_finished (true);
-                }
+              listener_->download_finished (true);
               is_valid_ = false; // reset
             }
         }
@@ -278,38 +243,29 @@ void RemoteFile::store ()
               if (!file_.open (QSaveFile::WriteOnly))
                 {
                   abort ();
-                  if (listener_)
-                    {
-                      listener_->error (tr ("File System Error")
-                                        , tr ("Cannot open file:\n\"%1\"\nError(%2): %3")
-                                        .arg (path.path ())
-                                        .arg (file_.error ())
-                                        .arg (file_.errorString ()));
-                    }
+                  listener_->error (tr ("File System Error")
+                                    , tr ("Cannot open file:\n\"%1\"\nError(%2): %3")
+                                    .arg (path.path ())
+                                    .arg (file_.error ())
+                                    .arg (file_.errorString ()));
                 }
             }
           else
             {
               abort ();
-              if (listener_)
-                {
-                  listener_->error (tr ("File System Error")
-                                    , tr ("Cannot make path:\n\"%1\"")
-                                    .arg (path.path ()));
-                }
+              listener_->error (tr ("File System Error")
+                                , tr ("Cannot make path:\n\"%1\"")
+                                .arg (path.path ()));
             }
         }
       if (file_.write (reply_->read (reply_->bytesAvailable ())) < 0)
         {
           abort ();
-          if (listener_)
-            {
-              listener_->error (tr ("File System Error")
-                                , tr ("Cannot write to file:\n\"%1\"\nError(%2): %3")
-                                .arg (file_.fileName ())
-                                .arg (file_.error ())
-                                .arg (file_.errorString ()));
-            }
+          listener_->error (tr ("File System Error")
+                            , tr ("Cannot write to file:\n\"%1\"\nError(%2): %3")
+                            .arg (file_.fileName ())
+                            .arg (file_.error ())
+                            .arg (file_.errorString ()));
         }
     }
 }

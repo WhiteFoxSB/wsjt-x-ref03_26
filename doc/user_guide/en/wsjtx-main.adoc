@@ -6,7 +6,7 @@ Joseph H Taylor, Jr, K1JT
 // package building .deb, .rpm, etc as it exposes the IP address and the images
 // are non-free, so can't be included as part of the Debian package.
 // :badges:
-:docinfo: shared
+:docinfo1:
 :imagesdir: {docdir}/images
 :icons: font
 :numbered:
@@ -31,9 +31,6 @@ include::introduction.adoc[]
 
 [[NEW_FEATURES]]
 include::new_features.adoc[]
-
-[[INTRO_SUBSECTIONS]]
-include::intro_subsections.adoc[]
 
 [[SYSREQ]]
 == System Requirements
@@ -71,7 +68,8 @@ include::install-from-source.adoc[]
 Select *Settings* from the *File* menu or by typing *F2*.  (On
 Macintosh select *Preferences* from the _WSJT-X_ menu, or use the
 keyboard shortcut *Cmd+,*).  The following sections describe setup
-options available on eight tabs selectable near the top of the window.
+options available on each of eight tabs selectable near the top of the
+window.
 
 [[GENERAL]]
 === General
@@ -105,34 +103,6 @@ include::settings-colors.adoc[]
 === Advanced
 include::settings-advanced.adoc[]
 
-[[DARK_STYLE]]
-=== Dark Style
-
-An optional *Dark* style is available.  To make it effective you will
-probably want to redefine your color settings.  In Windows or Linux,
-start the program from a command-prompt window using the following
-command, or modify the _WSJT-X_ desktop shortcut accordingly:
-
- wsjtx --stylesheet :/qdarkstyle/style.qss
-
-In macOS, enter the following command from a terminal:
-
- open /Applications/wsjtx.app --args -stylesheet :/qdarkstyle/style.qss
-
-In Linux using the Unity or GNOME GUI the following commands will
-update the _WSJT-X_ start up:
-
-....
-sed '/Exec=wsjtx/ s/$/ -stylesheet :\/qdarkstyle\/style.qss/' \
-  /usr/share/applications/wsjtx.desktop >~/.local/share/applications/wsjtx.desktop
-update-desktop-database ~/.local/share/applications/
-....
-
-Depending on your operating system, the main _WSJT-X_ window will look
-something like this:
-
-image::Windows_Dark.png[align="center"]
-
 [[TRANSCEIVER]]
 == Transceiver Setup
 include::transceiver-setup.adoc[]
@@ -141,44 +111,35 @@ include::transceiver-setup.adoc[]
 == Basic Operating Tutorial
 
 This section introduces the basic user controls and program behavior
-of _WSJT-X_, with particular emphasis on the FT8 mode.
+of _WSJT-X_, with particular emphasis on the JT9, JT65, and FT8 modes.
 We suggest that new users should go through the full HF-oriented
-tutorial, preferably while at your radio.  
+tutorial, preferably while at your radio.  Subsequent sections cover
+additional details on <<MAKE_QSOS,Making QSOs>>, <<WSPR,WSPR mode>>
+and <<VHF_AND_UP,VHF+ Features>>.
 
-Subsequent sections cover additional details on <<MAKE_QSOS,Making
-QSOs>>, <<WSPR,WSPR mode>> and <<VHF_AND_UP,VHF+ Features>>.
-
-[[TUT_SAMPLES]]
-include::tutorial-download-samples.adoc[]
+[[TUT_MAIN]]
+=== Main Window Settings
+include::tutorial-main-window.adoc[]
 
 [[TUT_WIDE_GRAPH]]
 === Wide Graph Settings
 include::tutorial-wide-graph-settings.adoc[]
 
+[[TUT_EX1]]
+=== JT9
+include::tutorial-example1.adoc[]
+
+[[TUT_EX2]]
+=== JT9+JT65
+include::tutorial-example2.adoc[]
+
 [[TUT_EX3]]
 === FT8
 include::tutorial-example3.adoc[]
 
-[[TUT_EX4]]
-=== FT4
-include::tutorial-example4.adoc[]
-
-[[TUT_EX5]]
-=== FST4
-include::tutorial-example5.adoc[]
-
-[[TUT_EX6]]
-=== FST4W
-include::tutorial-example6.adoc[]
-
 [[MAKE_QSOS]]
 == Making QSOs
 include::make-qso.adoc[]
-
-[[Message_System]]
-== Message System
-include::message-creator.adoc[]
-
 
 [[VHF_AND_UP]]
 == VHF+ Features

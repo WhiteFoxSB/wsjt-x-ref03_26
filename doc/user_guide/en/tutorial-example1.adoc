@@ -28,7 +28,7 @@ When this file was recorded KF4RWA was finishing a QSO with K1JT.
 Since the green marker was placed at his audio frequency, 1224 Hz, his
 message `K1JT KF4RWA 73` is decoded first and appears in the *Rx
 Frequency* window. The *Band Activity* window shows this message plus
-all decodes at other frequencies.  By default, lines containing `CQ`
+all decodes at other frequencies.  By default lines containing `CQ`
 are highlighted in green, and lines with *My Call* (in this case K1JT)
 in red.
 
@@ -40,8 +40,8 @@ try clicking with the mouse on the decoded text lines and on the
 waterfall spectral display. You should be able to confirm the
 following behavior:
 
-- Click or double-click on either of the decoded lines highlighted in
-green. These actions produce the following results:
+- Double-click on either of the decoded lines highlighted in
+green. This action produces the following results:
 
 ** Callsign and locator of a station calling CQ are copied to the *DX
 Call* and *DX Grid* entry fields.
@@ -57,17 +57,13 @@ station.
 ** The *Gen Msg* ("`generated message`") radio button at bottom right 
 of the main window is selected.
 
-** *Double-click* does all of the above and also activates *Enable Tx*
-so that a transmission will start automatically at the proper time.
+** If you had checked *Double-click on call sets Tx Enable* on the
+*Setup* menu, *Enable Tx* would be activated and a transmission would
+start automatically at the proper time.
 
 ** You can modify the double-click behavior by holding down the
 *Shift* key to move only the Tx frequency or the *Ctrl* key to move
 both Rx and Tx frequencies.
-
-+
-
-NOTE: You can prevent your Tx frequency from being changed by checking the
-box *Hold Tx Freq*.
 
 - Double-click on the decoded message `K1JT N5KDV EM41`, highlighted
 in red.  Results will be similar to those in the previous step. The Tx
@@ -75,6 +71,13 @@ frequency (red marker) is not moved unless *Shift* or *Ctrl* is held
 down.  Messages highlighted in red are usually in response to your own
 CQ or from a tail-ender, and you probably want your Tx frequency to
 stay where it was.
+
+NOTE: Double-clicking on decoded messages can be defaulted to simplex
+operation by checking *Double click on call sets Tx and Rx freqs* on
+the *Settings -> General* tab.
+
+NOTE: You can prevent your Tx frequency from being changed by checking the
+box *Lock Tx Freq*.
 
 - Click somewhere on the waterfall to set Rx frequency (green marker
 on waterfall scale).

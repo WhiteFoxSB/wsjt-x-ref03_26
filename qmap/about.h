@@ -1,23 +1,23 @@
+// -*- Mode: C++ -*-
 #ifndef ABOUTDLG_H
 #define ABOUTDLG_H
 
 #include <QDialog>
+#include <QScopedPointer>
 
 namespace Ui {
-    class CAboutDlg;
+  class CAboutDlg;
 }
 
-class CAboutDlg : public QDialog
+class CAboutDlg
+  : public QDialog
 {
-    Q_OBJECT
-
 public:
 	explicit CAboutDlg(QWidget *parent = nullptr);
-  ~CAboutDlg();
-
+  ~CAboutDlg ();
+  
 private:
-	Ui::CAboutDlg *ui;
-	QString m_Str;
+	QScopedPointer<Ui::CAboutDlg> ui;
 };
 
 #endif // ABOUTDLG_H
