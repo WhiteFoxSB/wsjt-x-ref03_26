@@ -21,11 +21,30 @@ subroutine gen65(msg0,ichk,msgsent,itone,itype)
             1,1,1,1,1,1/
   save
 
-  if(msg0(1:1).eq.'@') then
-     read(msg0(2:5),*,end=1,err=1) nfreq
-     go to 2
-1    nfreq=1000
-2    itone(1)=nfreq
+  message=msg0
+  do i=1,22
+     if(ichar(message(i:i)).eq.0) then
+        message(i:)='                      '
+        exit
+     endif
+  enddo
+
+  do i=1,22                               !Strip leading blanks
+     if(message(1:1).ne.' ') exit
+     message=message(i+1:)
+  enddo
+
+  nspecial=0
+!  call chkmsg(message,cok,nspecial,flip)
+  if(nspecial.eq.0) then
+     call packmsg(message,dgen,itype)    !Pack message into 72 bits
+     call unpackmsg(dgen,msgsent)        !Unpack to get message sent
+     if(ichk.ne.0) go to 999             !Return if checking only
+
+     call rs_encode(dgen,sent)           !Apply Reed-Solomon code
+     call interleave63(sent,1)           !Apply interleaving
+     call graycode65(sent,63,1)          !Apply Gray code
+     nsym=126                            !Symbols per transmission
   else
      message=msg0
      do i=1,22

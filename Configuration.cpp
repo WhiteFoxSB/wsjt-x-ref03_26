@@ -186,6 +186,17 @@
 
 namespace
 {
+  struct init
+  {
+    init ()
+    {
+      qRegisterMetaType<Configuration::DataMode> ("Configuration::DataMode");
+      qRegisterMetaTypeStreamOperators<Configuration::DataMode> ("Configuration::DataMode");
+      qRegisterMetaType<Configuration::Type2MsgGen> ("Configuration::Type2MsgGen");
+      qRegisterMetaTypeStreamOperators<Configuration::Type2MsgGen> ("Configuration::Type2MsgGen");
+    }
+  } static_initializer;
+
   // these undocumented flag values when stored in (Qt::UserRole - 1)
   // of a ComboBox item model index allow the item to be enabled or
   // disabled
@@ -445,6 +456,11 @@ private:
   // typenames used as arguments must match registered type names :(
   Q_SIGNAL void start_transceiver () const;
   Q_SIGNAL void stop_transceiver () const;
+  Q_SIGNAL void frequency (Frequency rx, Transceiver::MODE) const;
+  Q_SIGNAL void tx_frequency (Frequency tx, bool rationalize_mode) const;
+  Q_SIGNAL void mode (Transceiver::MODE, bool rationalize) const;
+  Q_SIGNAL void ptt (bool) const;
+  Q_SIGNAL void sync (bool force_signal) const;
 
   Configuration * const self_;	// back pointer to public interface
 
@@ -476,6 +492,8 @@ private:
 
   Type2MsgGen type_2_msg_gen_;
 
+  Type2MsgGen type_2_msg_gen_;
+
   QStringListModel macros_;
   RearrangableMacrosModel next_macros_;
   QAction * macro_delete_action_;
@@ -503,13 +521,14 @@ private:
   QAction * station_insert_action_;
   StationDialog * station_dialog_;
 
-  TransceiverFactory::ParameterPack rig_params_;
-  TransceiverFactory::ParameterPack saved_rig_params_;
+  RigParams rig_params_;
+  RigParams saved_rig_params_;
   bool rig_is_dummy_;
   bool rig_active_;
   bool have_rig_;
   bool rig_changed_;
   TransceiverState cached_rig_state_;
+  bool ptt_state_;
 
   // the following members are required to get the rig into split the
   // first time monitor or tune or Tx occur
@@ -616,6 +635,9 @@ QAudioDeviceInfo const& Configuration::audio_output_device () const {return m_->
 AudioDevice::Channel Configuration::audio_output_channel () const {return m_->audio_output_channel_;}
 bool Configuration::restart_audio_input () const {return m_->restart_sound_input_device_;}
 bool Configuration::restart_audio_output () const {return m_->restart_sound_output_device_;}
+unsigned Configuration::jt9w_bw_mult () const {return m_->jt9w_bw_mult_;}
+float Configuration::jt9w_min_dt () const {return m_->jt9w_min_dt_;}
+float Configuration::jt9w_max_dt () const {return m_->jt9w_max_dt_;}
 auto Configuration::type_2_msg_gen () const -> Type2MsgGen {return m_->type_2_msg_gen_;}
 QString Configuration::my_callsign () const {return m_->my_callsign_;}
 QString Configuration::my_grid () const {return m_->my_grid_;}
@@ -654,7 +676,7 @@ int Configuration::watchdog () const {return m_->watchdog_;}
 bool Configuration::TX_messages () const {return m_->TX_messages_;}
 bool Configuration::split_mode () const
 {
-  return !m_->rig_is_dummy_ && m_->rig_params_.split_mode != TransceiverFactory::split_mode_none;
+  return !m_->rig_is_dummy_ && m_->rig_params_.split_mode_ != TransceiverFactory::split_mode_none;
 }
 QString Configuration::udp_server_name () const {return m_->udp_server_name_;}
 auto Configuration::udp_server_port () const -> port_type {return m_->udp_server_port_;}
@@ -732,6 +754,8 @@ void Configuration::transceiver_tx_frequency (Frequency f)
   qDebug () << "Configuration::transceiver_tx_frequency:" << f << m_->cached_rig_state_;
 #endif
 
+  m_->setup_split_ = true;
+  m_->required_tx_frequency_ = f;
   m_->transceiver_tx_frequency (f);
 }
 
@@ -759,6 +783,9 @@ void Configuration::sync_transceiver (bool force_signal, bool enforce_mode_and_s
   qDebug () << "Configuration::sync_transceiver: force signal:" << force_signal << "enforce_mode_and_split:" << enforce_mode_and_split << m_->cached_rig_state_;
 #endif
 
+  m_->enforce_mode_and_split_ = enforce_mode_and_split;
+  m_->setup_split_ = enforce_mode_and_split;
+  m_->required_tx_frequency_ = 0;
   m_->sync_transceiver (force_signal);
   if (!enforce_mode_and_split)
     {
@@ -1105,15 +1132,11 @@ void Configuration::impl::initialize_models ()
   ui_->disable_TX_on_73_check_box->setChecked (disable_TX_on_73_);
   ui_->tx_watchdog_spin_box->setValue (watchdog_);
   ui_->TX_messages_check_box->setChecked (TX_messages_);
-  ui_->enable_VHF_features_check_box->setChecked(enable_VHF_features_);
-  ui_->decode_at_52s_check_box->setChecked(decode_at_52s_);
-  ui_->single_decode_check_box->setChecked(single_decode_);
-  ui_->cbTwoPass->setChecked(twoPass_);
-  ui_->cbx2ToneSpacing->setChecked(x2ToneSpacing_);
-  ui_->cbRealTime->setChecked(realTimeDecode_);
-  ui_->cbRealTime->setVisible(false);                    //Tempoary -- probably will remove this control
+  ui_->jt9w_bandwidth_mult_combo_box->setCurrentText (QString::number (jt9w_bw_mult_));
+  ui_->jt9w_min_dt_double_spin_box->setValue (jt9w_min_dt_);
+  ui_->jt9w_max_dt_double_spin_box->setValue (jt9w_max_dt_);
   ui_->type_2_msg_gen_combo_box->setCurrentIndex (type_2_msg_gen_);
-  ui_->rig_combo_box->setCurrentText (rig_params_.rig_name);
+  ui_->rig_combo_box->setCurrentText (rig_params_.rig_name_);
   ui_->TX_mode_button_group->button (data_mode_)->setChecked (true);
   ui_->split_mode_button_group->button (rig_params_.split_mode)->setChecked (true);
   ui_->CAT_serial_baud_combo_box->setCurrentText (QString::number (rig_params_.baud));
@@ -1263,6 +1286,8 @@ void Configuration::impl::read_settings ()
 
   type_2_msg_gen_ = settings_->value ("Type2MsgGen", QVariant::fromValue (Configuration::type_2_msg_3_full)).value<Configuration::Type2MsgGen> ();
 
+  type_2_msg_gen_ = settings_->value ("Type2MsgGen", QVariant::fromValue (Configuration::type_2_msg_3_full)).value<Configuration::Type2MsgGen> ();
+
   monitor_off_at_startup_ = settings_->value ("MonitorOFF", false).toBool ();
   monitor_last_used_ = settings_->value ("MonitorLastUsed", false).toBool ();
   spot_to_psk_reporter_ = settings_->value ("PSKReporter", false).toBool ();
@@ -1294,20 +1319,19 @@ void Configuration::impl::read_settings ()
 
   log_as_RTTY_ = settings_->value ("toRTTY", false).toBool ();
   report_in_comments_ = settings_->value("dBtoComments", false).toBool ();
-  rig_params_.rig_name = settings_->value ("Rig", TransceiverFactory::basic_transceiver_name_).toString ();
-  rig_is_dummy_ = TransceiverFactory::basic_transceiver_name_ == rig_params_.rig_name;
-  rig_params_.network_port = settings_->value ("CATNetworkPort").toString ();
-  rig_params_.serial_port = settings_->value ("CATSerialPort").toString ();
-  rig_params_.baud = settings_->value ("CATSerialRate", 4800).toInt ();
-  rig_params_.data_bits = settings_->value ("CATDataBits", QVariant::fromValue (TransceiverFactory::eight_data_bits)).value<TransceiverFactory::DataBits> ();
-  rig_params_.stop_bits = settings_->value ("CATStopBits", QVariant::fromValue (TransceiverFactory::two_stop_bits)).value<TransceiverFactory::StopBits> ();
-  rig_params_.handshake = settings_->value ("CATHandshake", QVariant::fromValue (TransceiverFactory::handshake_none)).value<TransceiverFactory::Handshake> ();
-  rig_params_.force_line_control = settings_->value ("CATForceControlLines", false).toBool ();
-  rig_params_.dtr_high = settings_->value ("DTR", false).toBool ();
-  rig_params_.rts_high = settings_->value ("RTS", false).toBool ();
-  rig_params_.ptt_type = settings_->value ("PTTMethod", QVariant::fromValue (TransceiverFactory::PTT_method_VOX)).value<TransceiverFactory::PTTMethod> ();
-  rig_params_.audio_source = settings_->value ("TXAudioSource", QVariant::fromValue (TransceiverFactory::TX_audio_source_front)).value<TransceiverFactory::TXAudioSource> ();
-  rig_params_.ptt_port = settings_->value ("PTTport").toString ();
+  rig_params_.rig_name_ = settings_->value ("Rig", TransceiverFactory::basic_transceiver_name_).toString ();
+  rig_is_dummy_ = TransceiverFactory::basic_transceiver_name_ == rig_params_.rig_name_;
+  rig_params_.CAT_network_port_ = settings_->value ("CATNetworkPort").toString ();
+  rig_params_.CAT_serial_port_ = settings_->value ("CATSerialPort").toString ();
+  rig_params_.CAT_baudrate_ = settings_->value ("CATSerialRate", 4800).toInt ();
+  rig_params_.CAT_data_bits_ = settings_->value ("CATDataBits", QVariant::fromValue (TransceiverFactory::eight_data_bits)).value<TransceiverFactory::DataBits> ();
+  rig_params_.CAT_stop_bits_ = settings_->value ("CATStopBits", QVariant::fromValue (TransceiverFactory::two_stop_bits)).value<TransceiverFactory::StopBits> ();
+  rig_params_.CAT_handshake_ = settings_->value ("CATHandshake", QVariant::fromValue (TransceiverFactory::handshake_none)).value<TransceiverFactory::Handshake> ();
+  rig_params_.CAT_DTR_always_on_ = settings_->value ("DTR", false).toBool ();
+  rig_params_.CAT_RTS_always_on_ = settings_->value ("RTS", false).toBool ();
+  rig_params_.PTT_method_ = settings_->value ("PTTMethod", QVariant::fromValue (TransceiverFactory::PTT_method_VOX)).value<TransceiverFactory::PTTMethod> ();
+  rig_params_.TX_audio_source_ = settings_->value ("TXAudioSource", QVariant::fromValue (TransceiverFactory::TX_audio_source_front)).value<TransceiverFactory::TXAudioSource> ();
+  rig_params_.PTT_port_ = settings_->value ("PTTport").toString ();
   data_mode_ = settings_->value ("DataMode", QVariant::fromValue (data_mode_none)).value<Configuration::DataMode> ();
   prompt_to_log_ = settings_->value ("PromptToLog", false).toBool ();
   insert_blank_ = settings_->value ("InsertBlank", false).toBool ();
@@ -1370,6 +1394,9 @@ void Configuration::impl::write_settings ()
 
   settings_->setValue ("AudioInputChannel", AudioDevice::toString (audio_input_channel_));
   settings_->setValue ("AudioOutputChannel", AudioDevice::toString (audio_output_channel_));
+  settings_->setValue ("ToneMult", jt9w_bw_mult_);
+  settings_->setValue ("DTmin", jt9w_min_dt_);
+  settings_->setValue ("DTmax", jt9w_max_dt_);
   settings_->setValue ("Type2MsgGen", QVariant::fromValue (type_2_msg_gen_));
   settings_->setValue ("MonitorOFF", monitor_off_at_startup_);
   settings_->setValue ("MonitorLastUsed", monitor_last_used_);
@@ -1433,6 +1460,7 @@ void Configuration::impl::set_rig_invariants ()
   ui_->CAT_poll_interval_label->setEnabled (!asynchronous_CAT);
   ui_->CAT_poll_interval_spin_box->setEnabled (!asynchronous_CAT);
 
+  static auto last_port_type = TransceiverFactory::Capabilities::none;
   auto port_type = transceiver_factory_.CAT_port_type (rig);
 
   bool is_serial_CAT (TransceiverFactory::Capabilities::serial == port_type);
@@ -1701,7 +1729,7 @@ void Configuration::impl::accept ()
 
   rig_params_ = temp_rig_params; // now we can go live with the rig
                                  // related configuration parameters
-  rig_is_dummy_ = TransceiverFactory::basic_transceiver_name_ == rig_params_.rig_name;
+  rig_is_dummy_ = TransceiverFactory::basic_transceiver_name_ == rig_params_.rig_name_;
 
   // Check to see whether SoundInThread must be restarted,
   // and save user parameters.
@@ -1789,7 +1817,9 @@ void Configuration::impl::accept ()
   id_after_73_ = ui_->CW_id_after_73_check_box->isChecked ();
   tx_QSY_allowed_ = ui_->tx_QSY_check_box->isChecked ();
   monitor_off_at_startup_ = ui_->monitor_off_check_box->isChecked ();
-  monitor_last_used_ = ui_->monitor_last_used_check_box->isChecked ();
+  jt9w_bw_mult_ = ui_->jt9w_bandwidth_mult_combo_box->currentText ().toUInt ();
+  jt9w_min_dt_ = static_cast<float> (ui_->jt9w_min_dt_double_spin_box->value ());
+  jt9w_max_dt_ = static_cast<float> (ui_->jt9w_max_dt_double_spin_box->value ());
   type_2_msg_gen_ = static_cast<Type2MsgGen> (ui_->type_2_msg_gen_combo_box->currentIndex ());
   log_as_RTTY_ = ui_->log_as_RTTY_check_box->isChecked ();
   report_in_comments_ = ui_->report_in_comments_check_box->isChecked ();
@@ -1985,7 +2015,8 @@ void Configuration::impl::on_CAT_poll_interval_spin_box_valueChanged (int /* val
 
 void Configuration::impl::on_split_mode_button_group_buttonClicked (int /* id */)
 {
-  set_rig_invariants ();
+  setup_split_ = true;
+  required_tx_frequency_ = 0;
 }
 
 void Configuration::impl::on_test_CAT_push_button_clicked ()
@@ -2333,31 +2364,60 @@ bool Configuration::impl::open_rig (bool force)
 void Configuration::impl::transceiver_frequency (Frequency f)
 {
   Transceiver::MODE mode {Transceiver::UNK};
-  if (ui_->mode_group_box->isEnabled ())
+  switch (static_cast<DataMode> (ui_->TX_mode_button_group->checkedId ()))
     {
-      switch (static_cast<DataMode> (ui_->TX_mode_button_group->checkedId ()))
-        {
-        case data_mode_USB: mode = Transceiver::USB; break;
-        case data_mode_data: mode = Transceiver::DIG_U; break;
-        case data_mode_none: break;
-        }
+    case data_mode_USB: mode = Transceiver::USB; break;
+    case data_mode_data: mode = Transceiver::DIG_U; break;
+    case data_mode_none: break;
     }
 
-  // apply any offset & calibration
-  // we store the offset here for use in feedback from the rig, we
-  // cannot absolutely determine if the offset should apply but by
-  // simply picking an offset when the Rx frequency is set and
-  // sticking to it we get sane behaviour
-  current_offset_ = stations_.offset (f);
-  cached_rig_state_.frequency (apply_calibration (f + current_offset_));
+  if (cached_rig_state_.frequency () != f
+      || (mode != Transceiver::UNK && mode != cached_rig_state_.mode ()))
+    {
+      cached_rig_state_.frequency (f);
+      cached_rig_state_.mode (mode);
 
-  Q_EMIT set_transceiver (cached_rig_state_, ++transceiver_command_number_);
+      // lookup offset
+      transceiver_offset_ = stations_.offset (f);
+      Q_EMIT frequency (f + transceiver_offset_, mode);
+    }
 }
+
+// bool Configuration::impl::set_mode ()
+// {
+//   // Some rigs change frequency when switching between some modes so
+//   // we need to check if we change mode and not elide the frequency
+//   // setting in the same as the cached frequency.
+//   bool mode_changed {false};
+
+//   auto data_mode = static_cast<DataMode> (ui_->TX_mode_button_group->checkedId ());
+
+//   // Set mode if we are responsible for it.
+//   if (data_mode_USB == data_mode && cached_rig_state_.mode () != Transceiver::USB)
+//     {
+//       if (Transceiver::USB != cached_rig_state_.mode ())
+//         {
+//           cached_rig_state_.mode (Transceiver::USB);
+//           Q_EMIT mode (Transceiver::USB, cached_rig_state_.split () && data_mode_none != data_mode_);
+//           mode_changed = true;
+//         }
+//     }
+//   if (data_mode_data == data_mode && cached_rig_state_.mode () != Transceiver::DIG_U)
+//     {
+//       if (Transceiver::DIG_U != cached_rig_state_.mode ())
+//         {
+//           cached_rig_state_.mode (Transceiver::DIG_U);
+//           Q_EMIT mode (Transceiver::DIG_U, cached_rig_state_.split () && data_mode_none != data_mode_);
+//           mode_changed = true;
+//         }
+//     }
+
+//   return mode_changed;
+// }
 
 void Configuration::impl::transceiver_tx_frequency (Frequency f)
 {
-  Q_ASSERT (!f || split_mode ());
-  if (split_mode ())
+  if (/* set_mode () || */ cached_rig_state_.tx_frequency () != f || cached_rig_state_.split () != !!f)
     {
       cached_rig_state_.online (true); // we want the rig online
       set_cached_mode ();
@@ -2399,6 +2459,8 @@ void Configuration::impl::transceiver_mode (MODE m)
 
 void Configuration::impl::transceiver_ptt (bool on)
 {
+  // set_mode ();
+
   cached_rig_state_.ptt (on);
   Q_EMIT set_transceiver (cached_rig_state_, ++transceiver_command_number_);
 }
@@ -2438,6 +2500,7 @@ void Configuration::impl::handle_transceiver_update (TransceiverState const& sta
                                                  || TransceiverFactory::PTT_method_DTR == ptt_method
                                                  || TransceiverFactory::PTT_method_RTS == ptt_method);
 
+          // set_mode ();
 
           // Follow the setup choice.
           split_mode_selected = static_cast<TransceiverFactory::SplitMode> (ui_->split_mode_button_group->checkedId ());
@@ -2471,6 +2534,8 @@ void Configuration::impl::handle_transceiver_update (TransceiverState const& sta
                       Q_EMIT self_->transceiver_failure (tr ("Rig split mode setting not consistent with WSJT-X settings."));
                     }
                 }
+
+              // set_mode ();
             }
         }
 

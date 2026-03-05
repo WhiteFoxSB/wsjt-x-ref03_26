@@ -208,23 +208,31 @@ void HRDTransceiver::do_start ()
   HRD_info << "Buttons: {" << buttons_.join (", ") << "}\n";
 
   dropdown_names_ = send_command ("get dropdowns").trimmed ().split (',', QString::SkipEmptyParts);
-  TRACE_CAT ("Dropdowns:");
+#if WSJT_TRACE_CAT
+  qDebug () << "Dropdowns:\n";
+#endif
   HRD_info << "Dropdowns:\n";
   Q_FOREACH (auto const& dd, dropdown_names_)
     {
       auto selections = send_command ("get dropdown-list {" + dd + "}").trimmed ().split (',', QString::SkipEmptyParts);
-      TRACE_CAT ("\t" << dd << ": {" << selections.join (", ") << "}");
+#if WSJT_TRACE_CAT
+      qDebug () << "\t" << dd << ": {" << selections.join (", ") << "}\n";
+#endif
       HRD_info << "\t" << dd << ": {" << selections.join (", ") << "}\n";
       dropdowns_[dd] = selections;
     }
 
   slider_names_ = send_command ("get sliders").trimmed ().split (',', QString::SkipEmptyParts).replaceInStrings (" ", "~");
-  TRACE_CAT ("Sliders:-");
+#if WSJT_TRACE_CAT
+  qDebug () << "Sliders:\n";
+#endif
   HRD_info << "Sliders:\n";
   Q_FOREACH (auto const& s, slider_names_)
     {
       auto range = send_command ("get slider-range " + current_radio_name + " " + s).trimmed ().split (',', QString::SkipEmptyParts);
-      TRACE_CAT ("\t" << s << ": {" << range.join (", ") << "}");
+#if WSJT_TRACE_CAT
+      qDebug () << "\t" << s << ": {" << range.join (", ") << "}\n";
+#endif
       HRD_info << "\t" << s << ": {" << range.join (", ") << "}\n";
       sliders_[s] = range;
     }
@@ -239,8 +247,8 @@ void HRDTransceiver::do_start ()
 
   vfo_toggle_button_ = find_button (QRegExp ("^(A~/~B)$"));
 
-  split_mode_button_ = find_button (QRegExp ("^(Spl~On|Spl_On|Split|Split~On)$"));
-  split_off_button_ = find_button (QRegExp ("^(Spl~Off|Spl_Off|Split~Off)$"));
+  split_mode_button_ = find_button (QRegExp ("^(Spl~On|Spl_On|Split)$"));
+  split_off_button_ = find_button (QRegExp ("^(Spl~Off|Spl_Off)$"));
 
   if ((split_mode_dropdown_ = find_dropdown (QRegExp ("^(Split)$"))) >= 0)
     {
@@ -278,34 +286,16 @@ void HRDTransceiver::do_start ()
       data_mode_toggle_button_ = find_button (QRegExp ("^(Data)$"));
     }
 
-  data_mode_on_button_ = find_button (QRegExp ("^(DATA-ON\\(mid\\))$"));
-  data_mode_off_button_ = find_button (QRegExp ("^(DATA-OFF)$"));
-
-  // Some newer Icoms have a Data drop down with (Off,On,D1,D2,D3)
-  // Some newer Icoms have a Data drop down with (Off,D1,D2,D3)
-  // Some newer Icoms (IC-7300) have a Data drop down with
-  // (Off,,D1-FIL1,D1-FIL2,D1-FIL3) the missing value counts as an
-  // index value - I think it is a drop down separator line - this
-  // appears to be an HRD defect and we cannot work around it
-  if ((data_mode_dropdown_ = find_dropdown (QRegExp ("^(Data)$"))) >= 0)
-    {
-      data_mode_dropdown_selection_on_ = find_dropdown_selection (data_mode_dropdown_, QRegExp ("^(On|D1|D1-FIL1)$"));
-      data_mode_dropdown_selection_off_ = find_dropdown_selection (data_mode_dropdown_, QRegExp ("^(Off)$"));
-    }
-
-  ptt_button_ = find_button (QRegExp ("^(TX)$"));
-  alt_ptt_button_ = find_button (QRegExp ("^(TX~Alt|TX~Data)$"));
-
   if (vfo_count_ == 1 && ((vfo_B_button_ >= 0 && vfo_A_button_ >= 0) || vfo_toggle_button_ >= 0))
     {
       // put the rig into a known state for tricky cases like Icoms
 
       auto f = send_command ("get frequency").toUInt ();
-      auto m = get_data_mode (lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_));
+      auto m = lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_);
       set_button (vfo_B_button_ >= 0 ? vfo_B_button_ : vfo_toggle_button_);
       auto fo = send_command ("get frequency").toUInt ();
       update_other_frequency (fo);
-      auto mo = get_data_mode (lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_));
+      auto mo = lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_);
       set_button (vfo_A_button_ >= 0 ? vfo_A_button_ : vfo_toggle_button_);
       if (f != fo || m != mo)
         {
@@ -316,38 +306,9 @@ void HRDTransceiver::do_start ()
       else
         {
           update_rx_frequency (send_command ("get frequency").toUInt ());
-          update_mode (get_data_mode (lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_)));
+          update_mode (lookup_mode (get_dropdown (mode_A_dropdown_), mode_A_map_));
         }
     }
-
-  int resolution {0};
-  auto f = send_command ("get frequency").toUInt ();
-  if (f && !(f % 10))
-    {
-      auto test_frequency = f - f % 100 + 55;
-      send_simple_command ("set frequency-hz " + QString::number (test_frequency));
-      auto new_frequency = send_command ("get frequency").toUInt ();
-      switch (static_cast<Radio::FrequencyDelta> (new_frequency - test_frequency))
-        {
-        case -5: resolution = -1; break;  // 10Hz truncated
-        case 5: resolution = 1; break;    // 10Hz rounded
-        case -15: resolution = -2; break; // 20Hz truncated
-        case -55: resolution = -2; break; // 100Hz truncated
-        case 45: resolution = 2; break;   // 100Hz rounded
-        }
-      if (1 == resolution)      // may be 20Hz rounded
-        {
-          test_frequency = f - f % 100 + 51;
-          send_simple_command ("set frequency-hz " + QString::number (test_frequency));
-          new_frequency = send_command ("get frequency").toUInt ();
-          if (9 == static_cast<Radio::FrequencyDelta> (new_frequency - test_frequency))
-            {
-              resolution = 2;   // 20Hz rounded
-            }
-        }
-      send_simple_command ("set frequency-hz " + QString::number (f));
-    }
-  return resolution;
 }
 
 void HRDTransceiver::do_stop ()
@@ -361,7 +322,10 @@ void HRDTransceiver::do_stop ()
     {
       wrapped_->stop ();
     }
-  TRACE_CAT ("stopped" << state () << "reversed" << reversed_);
+
+#if WSJT_TRACE_CAT
+  qDebug () << "HRDTransceiver::stop: state:" << state () << "reversed =" << reversed_;
+#endif
 }
 
 int HRDTransceiver::find_button (QRegExp const& re) const
@@ -397,9 +361,9 @@ void HRDTransceiver::map_modes (int dropdown, ModeMap *map)
 {
   // order matters here (both in the map and in the regexps)
   map->push_back (std::forward_as_tuple (CW, find_dropdown_selection (dropdown, QRegExp ("^(CW|CW\\(N\\))|CWL$"))));
-  map->push_back (std::forward_as_tuple (CW_R, find_dropdown_selection (dropdown, QRegExp ("^(CW-R|CW-R\\(N\\)|CW|CWU)$"))));
-  map->push_back (std::forward_as_tuple (LSB, find_dropdown_selection (dropdown, QRegExp ("^(LSB\\(N\\)|LSB)$"))));
-  map->push_back (std::forward_as_tuple (USB, find_dropdown_selection (dropdown, QRegExp ("^(USB\\(N\\)|USB)$"))));
+  map->push_back (std::forward_as_tuple (CW_R, find_dropdown_selection (dropdown, QRegExp ("^(CW-R|CW|CWU)$"))));
+  map->push_back (std::forward_as_tuple (LSB, find_dropdown_selection (dropdown, QRegExp ("^(LSB)$"))));
+  map->push_back (std::forward_as_tuple (USB, find_dropdown_selection (dropdown, QRegExp ("^(USB)$"))));
   map->push_back (std::forward_as_tuple (DIG_U, find_dropdown_selection (dropdown, QRegExp ("^(DIG|DIGU|DATA-U|PKT-U|DATA|USER-U|USB)$"))));
   map->push_back (std::forward_as_tuple (DIG_L, find_dropdown_selection (dropdown, QRegExp ("^(DIG|DIGL|DATA-L|PKT-L|DATA-R|USER-L|LSB)$"))));
   map->push_back (std::forward_as_tuple (FSK, find_dropdown_selection (dropdown, QRegExp ("^(DIG|FSK|RTTY|RTTY-LSB)$"))));
@@ -525,13 +489,17 @@ void HRDTransceiver::set_button (int button_index, bool checked)
     }
 }
 
-void HRDTransceiver::set_data_mode (MODE m)
+void HRDTransceiver::do_frequency (Frequency f, MODE m)
 {
-  TRACE_CAT (f << "reversed" << reversed_);
+#if WSJT_TRACE_CAT
+  qDebug () << "HRDTransceiver::do_frequency:" << f << "reversed:" << reversed_;
+#endif
+
   if (UNK != m)
     {
-      do_mode (m);
+      do_mode (m, false);
     }
+
   auto fo_string = QString::number (f);
   if (vfo_count_ > 1 && reversed_)
     {
@@ -547,16 +515,18 @@ void HRDTransceiver::set_data_mode (MODE m)
 
 void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*/)
 {
-  TRACE_CAT (tx << "rationalize mode:" << rationalise_mode << "reversed" << reversed_);
+#if WSJT_TRACE_CAT
+  qDebug () << "HRDTransceiver::do_tx_frequency:" << tx << "rationalize mode:" << rationalise_mode << "reversed:" << reversed_;
+#endif
 
   // re-check if reversed VFOs
   bool rx_A {true};
   bool rx_B {false};
-  if (receiver_dropdown_ >= 0 && rx_A_selection_.size ())
+  if (receiver_dropdown_ >= 0)
     {
       auto selection = get_dropdown (receiver_dropdown_);
       rx_A = selection == rx_A_selection_.front ();
-      if (!rx_A && rx_B_selection_.size ())
+      if (!rx_A)
         {
           rx_B = selection == rx_B_selection_.front ();
         }
@@ -574,15 +544,15 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
   bool split {tx != 0};
   if (split)
     {
-      if (mode != UNK)
+      if (rationalise_mode)
         {
           if (!reversed_ && mode_B_dropdown_ >= 0)
             {
-              set_dropdown (mode_B_dropdown_, lookup_mode (mode, mode_B_map_));
+              set_dropdown (mode_B_dropdown_, lookup_mode (state ().mode (), mode_B_map_));
             }
           else if (reversed_ && mode_B_dropdown_ >= 0)
             {
-              set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
+              set_dropdown (mode_A_dropdown_, lookup_mode (state ().mode (), mode_A_map_));
             }
           else
             {
@@ -591,28 +561,21 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
               if (rx_B_button_ >= 0)
                 {
                   set_button (reversed_ ? rx_A_button_ : rx_B_button_);
-                  set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
-                  set_data_mode (mode);
+                  set_dropdown (mode_A_dropdown_, lookup_mode (state ().mode (), mode_A_map_));
                   set_button (reversed_ ? rx_B_button_ : rx_A_button_);
                 }
-              else if (receiver_dropdown_ >= 0
-                       && rx_A_selection_.size () && rx_B_selection_.size ())
+              else if (receiver_dropdown_ >= 0)
                 {
                   set_dropdown (receiver_dropdown_, (reversed_ ? rx_A_selection_ : rx_B_selection_).front ());
-                  set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
-                  set_data_mode (mode);
+                  set_dropdown (mode_A_dropdown_, lookup_mode (state ().mode (), mode_A_map_));
                   set_dropdown (receiver_dropdown_, (reversed_ ? rx_B_selection_ : rx_A_selection_).front ());
                 }
-              else if (vfo_count_ > 1 && ((vfo_A_button_ >=0 && vfo_B_button_ >=0) || vfo_toggle_button_ >= 0))
+              else
                 {
                   set_button (vfo_A_button_ >= 0 ? (reversed_ ? vfo_A_button_ : vfo_B_button_) : vfo_toggle_button_);
-                  set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
-                  set_data_mode (mode);
+                  set_dropdown (mode_A_dropdown_, lookup_mode (state ().mode (), mode_A_map_));
                   set_button (vfo_A_button_ >= 0 ? (reversed_ ? vfo_B_button_ : vfo_A_button_) : vfo_toggle_button_);
                 }
-              // else Tx VFO mode gets set with frequency below or we
-              // don't have a way of setting it so we assume it is
-              // always the same as the Rx VFO mode
             }
         }
 
@@ -636,12 +599,12 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
               // we rationalise the modes here as well as the frequencies
               set_button (vfo_B_button_ >= 0 ? vfo_B_button_ : vfo_toggle_button_);
               send_simple_command ("set frequency-hz " + fo_string);
-              if (mode != UNK && mode_B_dropdown_ < 0)
+              if (rationalise_mode && mode_B_dropdown_ < 0)
                 {
                   // do this here rather than later so we only
                   // toggle/switch VFOs once
-                  set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
-                  set_data_mode (mode);
+                  set_dropdown (mode_A_dropdown_, lookup_mode (state ().mode (), mode_A_map_));
+                  rationalise_mode = false;
                 }
               set_button (vfo_A_button_ >= 0 ? vfo_A_button_ : vfo_toggle_button_);
             }
@@ -676,8 +639,7 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
                 {
                   set_button (reversed_ ? rx_B_button_ : rx_A_button_);
                 }
-              else if (receiver_dropdown_ >= 0
-                       && rx_A_selection_.size () && rx_B_selection_.size ())
+              else if (receiver_dropdown_ >= 0)
                 {
                   set_dropdown (receiver_dropdown_, (reversed_ ? rx_B_selection_ : rx_A_selection_).front ());
                 }
@@ -696,8 +658,7 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
                 {
                   set_button (reversed_ ? rx_B_button_ : rx_A_button_);
                 }
-              else if (receiver_dropdown_ >= 0
-                       && rx_A_selection_.size () && rx_B_selection_.size ())
+              else if (receiver_dropdown_ >= 0)
                 {
                   set_dropdown (receiver_dropdown_, (reversed_ ? rx_B_selection_ : rx_A_selection_).front ());
                 }
@@ -714,7 +675,10 @@ void HRDTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool /*no_ignore*
 
 void HRDTransceiver::do_mode (MODE mode)
 {
-  TRACE_CAT (mode);
+#if WSJT_TRACE_CAT
+  qDebug () << "HRDTransceiver::do_mode:" << mode;
+#endif
+
   if (reversed_ && mode_B_dropdown_ >= 0)
     {
       set_dropdown (mode_B_dropdown_, lookup_mode (mode, mode_B_map_));
@@ -741,22 +705,18 @@ void HRDTransceiver::do_mode (MODE mode)
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_button (rx_B_button_);
                 }
-              else if (receiver_dropdown_ >= 0
-                       && rx_A_selection_.size () && rx_B_selection_.size ())
+              else if (receiver_dropdown_ >= 0)
                 {
                   set_dropdown (receiver_dropdown_, rx_A_selection_.front ());
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_dropdown (receiver_dropdown_, rx_B_selection_.front ());
                 }
-              else if (vfo_count_ > 1 && ((vfo_A_button_ >=0 && vfo_B_button_ >=0) || vfo_toggle_button_ >= 0))
+              else
                 {
                   set_button (vfo_A_button_ >= 0 ? vfo_A_button_ : vfo_toggle_button_);
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_button (vfo_B_button_ >= 0 ? vfo_B_button_ : vfo_toggle_button_);
                 }
-              // else Tx VFO mode gets set when Tx VFO frequency is
-              // set
-
               if ( tx_A_button_ >= 0)
                 {
                   set_button (tx_A_button_);
@@ -779,22 +739,18 @@ void HRDTransceiver::do_mode (MODE mode)
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_button (rx_A_button_);
                 }
-              else if (receiver_dropdown_ >= 0
-                       && rx_A_selection_.size () && rx_B_selection_.size ())
+              else if (receiver_dropdown_ >= 0)
                 {
                   set_dropdown (receiver_dropdown_, rx_B_selection_.front ());
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_dropdown (receiver_dropdown_, rx_A_selection_.front ());
                 }
-              else if (vfo_count_ > 1 && ((vfo_A_button_ >=0 && vfo_B_button_ >=0) || vfo_toggle_button_ >= 0))
+              else
                 {
                   set_button (vfo_B_button_ >= 0 ? vfo_B_button_ : vfo_toggle_button_);
                   set_dropdown (mode_A_dropdown_, lookup_mode (mode, mode_A_map_));
                   set_button (vfo_A_button_ >= 0 ? vfo_A_button_ : vfo_toggle_button_);
                 }
-              // else Tx VFO mode gets set when Tx VFO frequency is
-              // set
-
               if ( tx_B_button_ >= 0)
                 {
                   set_button (tx_B_button_);
@@ -825,6 +781,7 @@ void HRDTransceiver::poll ()
 {
 #if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
   bool quiet {false};
+
   qDebug () << "+++++++ poll dump +++++++";
   qDebug () << "reversed:" << reversed_;
   is_button_checked (vfo_A_button_);
@@ -838,23 +795,14 @@ void HRDTransceiver::poll ()
   is_button_checked (tx_A_button_);
   is_button_checked (tx_B_button_);
   is_button_checked (ptt_button_);
-  is_button_checked (alt_ptt_button_);
   get_dropdown (mode_A_dropdown_);
   get_dropdown (mode_B_dropdown_);
-  is_button_checked (data_mode_toggle_button_);
-  is_button_checked (data_mode_on_button_);
-  is_button_checked (data_mode_off_button_);
-  if (data_mode_dropdown_ >=0
-      && data_mode_dropdown_selection_off_.size ()
-      && data_mode_dropdown_selection_on_.size ())
-    {
-      get_dropdown (data_mode_dropdown_);
-    }
   if (!split_mode_dropdown_write_only_)
     {
       get_dropdown (split_mode_dropdown_);
     }
   qDebug () << "------- poll dump -------";
+
 #else
   bool quiet {true};
 #endif
@@ -895,11 +843,11 @@ void HRDTransceiver::poll ()
       // some rigs have dual Rx, we take VFO A/MAIN receiving as
       // normal and only say reversed when only VFO B/SUB is active
       // i.e. VFO A/MAIN muted VFO B/SUB active
-      if (receiver_dropdown_ >= 0 && rx_A_selection_.size ())
+      if (receiver_dropdown_ >= 0)
         {
           auto selection = get_dropdown (receiver_dropdown_);
           rx_A = selection == rx_A_selection_.front ();
-          if (!rx_A && rx_B_selection_.size ())
+          if (!rx_A)
             {
               rx_B = selection == rx_B_selection_.front ();
             }
@@ -933,12 +881,7 @@ void HRDTransceiver::poll ()
         }
     }
 
-  // read mode is unreliable on single VFO addressing rigs while
-  // transmitting
-  if (vfo_count_ > 1 || !state ().ptt ())
-    {
-      update_mode (get_data_mode (lookup_mode (get_dropdown (mode_A_dropdown_, quiet), mode_A_map_), quiet));
-    }
+  update_mode (lookup_mode (get_dropdown (mode_A_dropdown_, quiet), mode_A_map_));
 }
 
 QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool prepend_context, bool recurse)
@@ -977,7 +920,10 @@ QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool pr
 
   if (QTcpSocket::ConnectedState != hrd_->state ())
     {
-      TRACE_CAT (cmd << "failed" << hrd_->errorString ());
+#if WSJT_TRACE_CAT
+      qDebug () << "HRDTransceiver::send_command" << cmd << "failed" << hrd_->errorString ();
+#endif
+
       throw error {
         tr ("Ham Radio Deluxe send command \"%1\" failed %2\n")
           .arg (cmd)
@@ -990,7 +936,10 @@ QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool pr
       auto message = ((prepend_context ? context + cmd : cmd) + "\r").toLocal8Bit ();
       if (!write_to_port (message.constData (), message.size ()))
         {
-          TRACE_CAT ("failed to write command" << cmd << "to HRD");
+#if WSJT_TRACE_CAT
+          qDebug () << "HRDTransceiver::send_command failed to write command" << cmd << "to HRD";
+#endif
+
           throw error {
             tr ("Ham Radio Deluxe: failed to write command \"%1\"")
               .arg (cmd)
@@ -1003,14 +952,19 @@ QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool pr
       QScopedPointer<HRDMessage> message {new (string) HRDMessage};
       if (!write_to_port (reinterpret_cast<char const *> (message.data ()), message->size_))
         {
-          TRACE_CAT ("failed to write command" << cmd << "to HRD");
+#if WSJT_TRACE_CAT
+          qDebug () << "HRDTransceiver::send_command failed to write command" << cmd << "to HRD";
+#endif
+
           throw error {
             tr ("Ham Radio Deluxe: failed to write command \"%1\"")
               .arg (cmd)
               };
         }
     }
+
   auto buffer = read_reply (cmd);
+
   if (v4 == protocol_)
     {
       result = QString {buffer}.trimmed ();
@@ -1018,9 +972,13 @@ QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool pr
   else
     {
       HRDMessage const * reply {new (buffer) HRDMessage};
+
       if (reply->magic_1_value_ != reply->magic_1_ && reply->magic_2_value_ != reply->magic_2_)
         {
-          TRACE_CAT (cmd << "invalid reply");
+#if WSJT_TRACE_CAT
+          qDebug () << "HRDTransceiver::send_command" << cmd << "invalid reply";
+#endif
+
           throw error {
             tr ("Ham Radio Deluxe sent an invalid reply to our command \"%1\"")
               .arg (cmd)
@@ -1030,10 +988,10 @@ QString HRDTransceiver::send_command (QString const& cmd, bool no_debug, bool pr
       // keep reading until expected size arrives
       while (buffer.size () - offsetof (HRDMessage, size_) < reply->size_)
         {
-          if (!no_debug)
-            {
-              TRACE_CAT (cmd << "reading more reply data");
-            }
+#if WSJT_TRACE_CAT
+          qDebug () << "HRDTransceiver::send_command" << cmd << "reading more reply data";
+#endif
+
           buffer += read_reply (cmd);
           reply = new (buffer) HRDMessage;
         }
@@ -1074,7 +1032,10 @@ QByteArray HRDTransceiver::read_reply (QString const& cmd)
       replied = hrd_->waitForReadyRead ();
       if (!replied && hrd_->error () != hrd_->SocketTimeoutError)
         {
-          TRACE_CAT (cmd << "failed to reply" << hrd_->errorString ());
+#if WSJT_TRACE_CAT
+          qDebug () << "HRDTransceiver::send_command" << cmd << "failed to reply" << hrd_->errorString ();
+#endif
+
           throw error {
             tr ("Ham Radio Deluxe failed to reply to command \"%1\" %2\n")
               .arg (cmd)
@@ -1082,14 +1043,19 @@ QByteArray HRDTransceiver::read_reply (QString const& cmd)
               };
         }
     }
+
   if (!replied)
     {
-      TRACE_CAT (cmd << "retries exhausted");
+#if WSJT_TRACE_CAT
+      qDebug () << "HRDTransceiver::send_command" << cmd << "retries exhausted";
+#endif
+
       throw error {
         tr ("Ham Radio Deluxe retries exhausted sending command \"%1\"")
           .arg (cmd)
           };
     }
+
   return hrd_->readAll ();
 }
 
@@ -1097,7 +1063,10 @@ void HRDTransceiver::send_simple_command (QString const& command, bool no_debug)
 {
   if ("OK" != send_command (command, no_debug))
     {
-      TRACE_CAT (command << "unexpected response");
+#if WSJT_TRACE_CAT
+      qDebug () << "HRDTransceiver::send_simple_command" << command << "unexpected response";
+#endif
+
       throw error {
         tr ("Ham Radio Deluxe didn't respond to command \"%1\" as expected")
           .arg (command)

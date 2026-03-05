@@ -6,9 +6,15 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>521</width>
-    <height>507</height>
+    <width>539</width>
+    <height>503</height>
    </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>539</width>
+    <height>503</height>
+   </size>
   </property>
   <property name="windowTitle">
    <string>Settings</string>
@@ -35,114 +41,94 @@
          <property name="title">
           <string>Station Details</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_12">
-          <item>
-           <layout class="QHBoxLayout" name="horizontalLayout_14">
-            <item>
-             <layout class="QFormLayout" name="formLayout_3">
-              <item row="0" column="0">
-               <widget class="QLabel" name="callsign_label">
-                <property name="text">
-                 <string>My C&amp;all:</string>
-                </property>
-                <property name="buddy">
-                 <cstring>callsign_line_edit</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1">
-               <widget class="QLineEdit" name="callsign_line_edit">
-                <property name="toolTip">
-                 <string>Station callsign.</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QFormLayout" name="formLayout_12">
-              <item row="0" column="0">
-               <widget class="QLabel" name="grid_label">
-                <property name="text">
-                 <string>M&amp;y Grid:</string>
-                </property>
-                <property name="buddy">
-                 <cstring>grid_line_edit</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1">
-               <widget class="QLineEdit" name="grid_line_edit">
-                <property name="toolTip">
-                 <string>Maidenhead locator (only the first four characters are required).</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QFormLayout" name="formLayout_2">
-              <item row="0" column="1">
-               <widget class="QComboBox" name="region_combo_box"/>
-              </item>
-              <item row="0" column="0">
-               <widget class="QLabel" name="label_12">
-                <property name="text">
-                 <string>IARU Region:</string>
-                </property>
-                <property name="buddy">
-                 <cstring>region_combo_box</cstring>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-           </layout>
+         <layout class="QGridLayout" name="gridLayout_13">
+          <item row="0" column="3">
+           <widget class="QLabel" name="grid_label">
+            <property name="text">
+             <string>M&amp;y Grid:</string>
+            </property>
+            <property name="buddy">
+             <cstring>grid_line_edit</cstring>
+            </property>
+           </widget>
           </item>
-          <item>
-           <layout class="QFormLayout" name="formLayout_13">
-            <item row="0" column="0">
-             <widget class="QLabel" name="label_5">
-              <property name="text">
-               <string>Message generation for type 2 compound callsign holders:</string>
-              </property>
-              <property name="alignment">
-               <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-              </property>
-              <property name="buddy">
-               <cstring>type_2_msg_gen_combo_box</cstring>
-              </property>
-             </widget>
+          <item row="0" column="0">
+           <widget class="QLabel" name="callsign_label">
+            <property name="text">
+             <string>My C&amp;all:</string>
+            </property>
+            <property name="buddy">
+             <cstring>callsign_line_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="4">
+           <widget class="QLineEdit" name="grid_line_edit">
+            <property name="toolTip">
+             <string>Maidenhead locator (only the first four characters are required).</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="callsign_line_edit">
+            <property name="toolTip">
+             <string>Station callsign.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <spacer name="horizontalSpacer_4">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item row="1" column="4">
+           <widget class="QComboBox" name="type_2_msg_gen_combo_box">
+            <property name="enabled">
+             <bool>true</bool>
+            </property>
+            <property name="toolTip">
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Type 2 compound callsigns are those with prefixes or suffixes not included in the allowed shortlist (See Help-&amp;gt;Add-on prefixes and suffixes).&lt;/p&gt;&lt;p&gt;This option determines which generated messages should contain your full type 2 compound call sign rather than your base callsign. It only applies if you have a type 2 compound callsign.&lt;/p&gt;&lt;p&gt;This option controls the way the messages that are used to answer CQ calls are generated. Generated messages 6 (CQ) and 5 (73) will always contain your full callsign. The JT65 and JT9 protocols allow for some standard messages with your full call at the expense of another piece of information such as the DX call or your locator.&lt;/p&gt;&lt;p&gt;Choosing message 1 omits the DX callsign which may be an issue when replying to CQ calls. Choosing message 3 also omits the DX callsign and many versions of this and other software will not extract the report. Choosing neither means that your full callsign only goes in your message 5 (73) so your QSO partner my log the wrong callsign.&lt;/p&gt;&lt;p&gt;None of these options are perfect, message 3 is best but be aware your QSO partner may not log the report you send them.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="currentIndex">
+             <number>1</number>
+            </property>
+            <item>
+             <property name="text">
+              <string>Full call in Tx1</string>
+             </property>
             </item>
-            <item row="0" column="1">
-             <widget class="QComboBox" name="type_2_msg_gen_combo_box">
-              <property name="enabled">
-               <bool>true</bool>
-              </property>
-              <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Type 2 compound callsigns are those with prefixes or suffixes not included in the allowed shortlist (See Help-&amp;gt;Add-on prefixes and suffixes).&lt;/p&gt;&lt;p&gt;This option determines which generated messages should contain your full type 2 compound call sign rather than your base callsign. It only applies if you have a type 2 compound callsign.&lt;/p&gt;&lt;p&gt;This option controls the way the messages that are used to answer CQ calls are generated. Generated messages 6 (CQ) and 5 (73) will always contain your full callsign. The JT65 and JT9 protocols allow for some standard messages with your full call at the expense of another piece of information such as the DX call or your locator.&lt;/p&gt;&lt;p&gt;Choosing message 1 omits the DX callsign which may be an issue when replying to CQ calls. Choosing message 3 also omits the DX callsign and many versions of this and other software will not extract the report. Choosing neither means that your full callsign only goes in your message 5 (73) so your QSO partner may log the wrong callsign.&lt;/p&gt;&lt;p&gt;None of these options are perfect, message 3 is usually best but be aware your QSO partner may not log the report you send them.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-              </property>
-              <property name="currentIndex">
-               <number>1</number>
-              </property>
-              <item>
-               <property name="text">
-                <string>Full call in Tx1</string>
-               </property>
-              </item>
-              <item>
-               <property name="text">
-                <string>Full call in Tx3</string>
-               </property>
-              </item>
-              <item>
-               <property name="text">
-                <string>Full call in Tx5 only</string>
-               </property>
-              </item>
-             </widget>
+            <item>
+             <property name="text">
+              <string>Full call in Tx3</string>
+             </property>
             </item>
-           </layout>
+            <item>
+             <property name="text">
+              <string>Full call in Tx5 only</string>
+             </property>
+            </item>
+           </widget>
+          </item>
+          <item row="1" column="0" colspan="4">
+           <widget class="QLabel" name="label_5">
+            <property name="text">
+             <string>Message generation for type 2 compound callsign holders:</string>
+            </property>
+            <property name="alignment">
+             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+            </property>
+            <property name="buddy">
+             <cstring>type_2_msg_gen_combo_box</cstring>
+            </property>
+           </widget>
           </item>
          </layout>
         </widget>
@@ -2468,7 +2454,6 @@ soundcard changes</string>
   <tabstop>configuration_tabs</tabstop>
   <tabstop>callsign_line_edit</tabstop>
   <tabstop>grid_line_edit</tabstop>
-  <tabstop>region_combo_box</tabstop>
   <tabstop>type_2_msg_gen_combo_box</tabstop>
   <tabstop>insert_blank_check_box</tabstop>
   <tabstop>miles_check_box</tabstop>
@@ -2477,7 +2462,7 @@ soundcard changes</string>
   <tabstop>font_push_button</tabstop>
   <tabstop>decoded_text_font_push_button</tabstop>
   <tabstop>monitor_off_check_box</tabstop>
-  <tabstop>monitor_last_used_check_box</tabstop>
+  <tabstop>tx_QSY_check_box</tabstop>
   <tabstop>quick_call_check_box</tabstop>
   <tabstop>tx_watchdog_spin_box</tabstop>
   <tabstop>CW_id_after_73_check_box</tabstop>
@@ -2540,19 +2525,6 @@ soundcard changes</string>
   <tabstop>calibration_intercept_spin_box</tabstop>
   <tabstop>frequencies_table_view</tabstop>
   <tabstop>stations_table_view</tabstop>
-  <tabstop>pbCQmsg</tabstop>
-  <tabstop>pbMyCall</tabstop>
-  <tabstop>pbTxMsg</tabstop>
-  <tabstop>pbNewDXCC</tabstop>
-  <tabstop>pbNewCall</tabstop>
-  <tabstop>sbNtrials</tabstop>
-  <tabstop>sbAggressive</tabstop>
-  <tabstop>cbTwoPass</tabstop>
-  <tabstop>sbDegrade</tabstop>
-  <tabstop>sbBandwidth</tabstop>
-  <tabstop>sbTxDelay</tabstop>
-  <tabstop>cbx2ToneSpacing</tabstop>
-  <tabstop>cbRealTime</tabstop>
  </tabstops>
  <resources/>
  <connections>
@@ -2622,12 +2594,12 @@ soundcard changes</string>
   </connection>
  </connections>
  <buttongroups>
-  <buttongroup name="PTT_method_button_group"/>
   <buttongroup name="TX_audio_source_button_group"/>
-  <buttongroup name="CAT_data_bits_button_group"/>
-  <buttongroup name="CAT_handshake_button_group"/>
-  <buttongroup name="CAT_stop_bits_button_group"/>
-  <buttongroup name="split_mode_button_group"/>
   <buttongroup name="TX_mode_button_group"/>
+  <buttongroup name="CAT_stop_bits_button_group"/>
+  <buttongroup name="PTT_method_button_group"/>
+  <buttongroup name="CAT_data_bits_button_group"/>
+  <buttongroup name="split_mode_button_group"/>
+  <buttongroup name="CAT_handshake_button_group"/>
  </buttongroups>
 </ui>

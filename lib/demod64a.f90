@@ -26,17 +26,16 @@ subroutine demod64a(s3,nadd,afac1,mrsym,mrprob,mr2sym,mr2prob,ntest,nlow)
 ! Compute probabilities for most reliable symbol values
   do j=1,63
      s1=-1.e30
-     psum=0. 
+     fsum=0.
      do i=1,64
         x=min(afac*s3(i,j)/ave,50.d0)
         fs(i)=exp(x)
-        psum=psum+s3(i,j)
+        fsum=fsum+fs(i)
         if(s3(i,j).gt.s1) then
            s1=s3(i,j)
            i1=i                              !Most reliable
         endif
      enddo
-     if(psum.eq.0.0) psum=1.e-6
 
      s2=-1.e30
      do i=1,64
@@ -45,8 +44,8 @@ subroutine demod64a(s3,nadd,afac1,mrsym,mrprob,mr2sym,mr2prob,ntest,nlow)
            i2=i                              !Second most reliable
         endif
      enddo
-     p1=s1/psum                              !Symbol metrics for ftrsd
-     p2=s2/psum               
+     p1=fs(i1)/fsum                          !Normalized probabilities
+     p2=fs(i2)/fsum
      mrsym(j)=i1-1
      mr2sym(j)=i2-1
      mrprob(j)=scale*p1
@@ -57,7 +56,7 @@ subroutine demod64a(s3,nadd,afac1,mrsym,mrprob,mr2sym,mr2prob,ntest,nlow)
   do j=1,63
      if(mrprob(j).le.5) nlow=nlow+1
   enddo
-  ntest=sum(mrprob)
+  ntest=sum(mrprob)/63.0
 
   return
 end subroutine demod64a

@@ -60,7 +60,8 @@ public:
   // get the second word, most likely the de call and the third word, most likely grid
   void deCallAndGrid(/*out*/QString& call, QString& grid) const;
 
-  unsigned timeInSeconds() const;
+    // find and extract any report. Returns true if this is a standard message
+  bool report(QString const& myBaseCall, QString const& dxBaseCall, /*mod*/QString& report);
 
   // returns a string of the SNR field with a leading + or - followed by two digits
   QString report() const;

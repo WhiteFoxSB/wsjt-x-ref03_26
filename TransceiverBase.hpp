@@ -71,11 +71,11 @@ public:
   void set (TransceiverState const&,
             unsigned sequence_number) noexcept override final;
   void stop () noexcept override final;
-
-  //
-  // Query operations
-  //
-  TransceiverState const& state () const {return actual_;}
+  void frequency (Frequency rx, MODE = UNK) noexcept override final;
+  void tx_frequency (Frequency tx, bool rationalise_mode) noexcept override final;
+  void mode (MODE, bool rationalise) noexcept override final;
+  void ptt (bool) noexcept override final;
+  void sync (bool force_signal) noexcept override final;
 
 protected:
   //
@@ -97,14 +97,14 @@ protected:
   virtual void do_stop () = 0;
   virtual void do_post_stop () {}
 
-  virtual void do_frequency (Frequency, MODE, bool no_ignore) = 0;
-  virtual void do_post_frequency (Frequency, MODE) {}
+  virtual void do_frequency (Frequency rx, MODE = UNK) = 0;
+  virtual void do_post_frequency (Frequency, MODE = UNK) {}
 
-  virtual void do_tx_frequency (Frequency tx = 0u, bool rationalise_mode = false) = 0;
-  virtual void do_post_tx_frequency (Frequency = 0u, bool /* rationalise_mode */ = false) {}
+  virtual void do_tx_frequency (Frequency tx = 0, bool rationalise_mode = true) = 0;
+  virtual void do_post_tx_frequency (Frequency, bool /* rationalise_mode */ = true) {}
 
-  virtual void do_mode (MODE) = 0;
-  virtual void do_post_mode (MODE) {}
+  virtual void do_mode (MODE, bool rationalise = true) = 0;
+  virtual void do_post_mode (MODE, bool /* rationalise */ = true) {}
 
   virtual void do_ptt (bool = true) = 0;
   virtual void do_post_ptt (bool = true) {}
@@ -121,7 +121,7 @@ protected:
   void update_PTT (bool = true);
 
   // Calling this eventually triggers the Transceiver::update(State) signal.
-  void update_complete (bool force_signal = false);
+  void update_complete ();
 
   // sub class may asynchronously take the rig offline by calling this
   void offline (QString const& reason);

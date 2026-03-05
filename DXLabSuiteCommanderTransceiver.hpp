@@ -34,7 +34,7 @@ public:
 protected:
   int do_start () override;
   void do_stop () override;
-  void do_frequency (Frequency, MODE) override;
+  void do_frequency (Frequency, MODE = UNK) override;
   void do_tx_frequency (Frequency, bool rationalise_mode) override;
   void do_mode (MODE, bool rationalise) override;
   void do_ptt (bool on) override;
@@ -42,7 +42,6 @@ protected:
   void poll () override;
 
 private:
-  MODE get_mode (bool no_debug = false);
   void simple_command (QString const&, bool no_debug = false);
   QString command_with_reply (QString const&, bool no_debug = false);
   bool write_to_port (QString const&);

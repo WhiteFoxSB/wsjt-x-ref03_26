@@ -3,8 +3,6 @@
 #include <QTcpSocket>
 #include <QRegularExpression>
 #include <QLocale>
-#include <QThread>
-#include <QDateTime>
 
 #include "NetworkServerLookup.hpp"
 
@@ -203,11 +201,14 @@ void DXLabSuiteCommanderTransceiver::do_ptt (bool on)
   update_PTT (on);
 }
 
-void DXLabSuiteCommanderTransceiver::do_frequency (Frequency f, MODE m, bool /*no_ignore*/)
+void DXLabSuiteCommanderTransceiver::do_frequency (Frequency f, MODE m)
 {
-  TRACE_CAT (f << state ());
+#if WSJT_TRACE_CAT
+  qDebug () << "DXLabSuiteCommanderTransceiver::do_frequency:" << f << state ();
+#endif
+
   auto f_string = frequency_to_string (f);
-  if (UNK != m && m != get_mode ())
+  if (UNK != m)
     {
       auto m_string = map_mode (m);
       auto params =  ("<xcvrfreq:%1>" + f_string + "<xcvrmode:%2>" + m_string + "<preservesplitanddual:1>Y").arg (f_string.size ()).arg (m_string.size ());
@@ -229,10 +230,6 @@ void DXLabSuiteCommanderTransceiver::do_tx_frequency (Frequency tx, MODE mode, b
     {
       auto f_string = frequency_to_string (tx);
       auto params = ("<xcvrfreq:%1>" + f_string + "<SuppressDual:1>Y").arg (f_string.size ());
-      if (UNK == mode)
-        {
-          params += "<SuppressModeChange:1>Y";
-        }
       simple_command (("<command:11>CmdQSXSplit<parameters:%1>" + params).arg (params.size ()));
     }
   else
@@ -243,12 +240,17 @@ void DXLabSuiteCommanderTransceiver::do_tx_frequency (Frequency tx, MODE mode, b
   update_other_frequency (tx);
 }
 
-void DXLabSuiteCommanderTransceiver::do_mode (MODE m)
+void DXLabSuiteCommanderTransceiver::do_mode (MODE m, bool /* rationalise */)
 {
-  TRACE_CAT (m << state ());
+#if WSJT_TRACE_CAT
+  qDebug () << "DXLabSuiteCommanderTransceiver::do_mode:" << m << state ();
+#endif
+
   auto m_string = map_mode (m);
   auto params =  ("<1:%1>" + m_string).arg (m_string.size ());
+
   simple_command (("<command:10>CmdSetMode<parameters:%1>" + params).arg (params.size ()));
+
   update_mode (m);
 }
 
@@ -296,7 +298,10 @@ void DXLabSuiteCommanderTransceiver::poll ()
         }
       else
         {
-          TRACE_CAT_POLL ("get tx frequency unexpected response");
+#if WSJT_TRACE_CAT
+          qDebug () << "DXLabSuiteCommanderTransceiver::poll: get tx frequency unexpected response";
+#endif
+
           throw error {tr ("DX Lab Suite Commander didn't respond correctly polling TX frequency")};
         }
     }
@@ -377,7 +382,10 @@ auto DXLabSuiteCommanderTransceiver::get_mode (bool no_debug) -> MODE
         }
       else
         {
-          TRACE_CAT_POLL ("unexpected mode name" << mode);
+#if WSJT_TRACE_CAT
+          qDebug () << "DXLabSuiteCommanderTransceiver::poll: unexpected mode name" << mode;
+#endif
+
           throw error {tr ("DX Lab Suite Commander sent an unrecognised mode: \"") + mode + '"'};
         }
       update_mode (m);
@@ -498,7 +506,7 @@ auto DXLabSuiteCommanderTransceiver::string_to_frequency (QString s) const -> Fr
   // conversion to Hz
   bool ok;
 
-  // auto f = locale_.toDouble (s, &ok); // use when CmdSendFreq and
+  //  auto f = locale_.toDouble (s, &ok); // use when CmdSendFreq and
                                       // CmdSendTxFreq reinstated
 
   auto f = QLocale::c ().toDouble (s, &ok); // temporary fix

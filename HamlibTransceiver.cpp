@@ -187,12 +187,7 @@ HamlibTransceiver::HamlibTransceiver (TransceiverFactory::PTTMethod ptt_type, QS
   , back_ptt_port_ {false}
   , is_dummy_ {true}
   , reversed_ {false}
-  , freq_query_works_ {true}
-  , mode_query_works_ {true}
   , split_query_works_ {true}
-  , tickle_hamlib_ {false}
-  , get_vfo_works_ {true}
-  , set_vfo_works_ {true}
 {
   if (!rig_)
     {
@@ -347,37 +342,8 @@ int HamlibTransceiver::do_start ()
 
   error_check (rig_open (rig_.data ()), tr ("opening connection to rig"));
 
-  // reset dynamic state
-  one_VFO_ = false;
-  reversed_ = false;
-  freq_query_works_ = rig_->caps->get_freq;
-  mode_query_works_ = rig_->caps->get_mode;
-  split_query_works_ = rig_->caps->get_split_vfo;
-  tickle_hamlib_ = false;
-  get_vfo_works_ = true;
-  set_vfo_works_ = true;
-
-  // the Net rigctl back end promises all functions work but we must
-  // test get_vfo as it determines our strategy for Icom rigs
-  vfo_t vfo;
-  int rc = rig_get_vfo (rig_.data (), &vfo);
-  if (-RIG_ENAVAIL == rc || -RIG_ENIMPL == rc)
-    {
-      get_vfo_works_ = false;
-      // determine if the rig uses single VFO addressing i.e. A/B and
-      // no get_vfo function
-      if (rig_->state.vfo_list & RIG_VFO_B)
-        {
-          one_VFO_ = true;
-        }
-    }
-  else
-    {
-      error_check (rc, "testing getting current VFO");
-    }
-
   if (!is_dummy_ && rig_->caps->set_split_vfo) // if split is possible
-                                               // do some extra setup
+                                              // do some extra setup
     {
       freq_t f1;
       freq_t f2;
@@ -385,8 +351,7 @@ int HamlibTransceiver::do_start ()
       rmode_t mb;
       pbwidth_t w {RIG_PASSBAND_NORMAL};
       pbwidth_t wb;
-      if (freq_query_works_
-          && (!get_vfo_works_ || !rig_->caps->get_vfo))
+      if (!rig_->caps->get_vfo && (rig_->caps->set_vfo || rig_has_vfo_op (rig_.data (), RIG_OP_TOGGLE)))
         {
           // Icom have deficient CAT protocol with no way of reading which
           // VFO is selected or if SPLIT is selected so we have to simply
@@ -396,11 +361,15 @@ int HamlibTransceiver::do_start ()
           TRACE_CAT ("current frequency =" << f1);
 
           error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &m, &w), tr ("getting current mode"));
-          TRACE_CAT ("current mode =" << rig_strrmode (m) << "bw =" << w);
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::init_rig rig_get_mode current mode =" << rig_strrmode (m) << "bw =" << w;
+#endif
 
           if (!rig_->caps->set_vfo)
             {
-              TRACE_CAT ("rig_vfo_op TOGGLE");
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::init_rig rig_vfo_op TOGGLE";
+#endif
               error_check (rig_vfo_op (rig_.data (), RIG_VFO_CURR, RIG_OP_TOGGLE), tr ("exchanging VFOs"));
             }
           else
@@ -413,7 +382,9 @@ int HamlibTransceiver::do_start ()
           TRACE_CAT ("rig_get_freq other frequency =" << f2);
 
           error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &mb, &wb), tr ("getting other VFO mode"));
-          TRACE_CAT ("rig_get_mode other mode =" << rig_strrmode (mb) << "bw =" << wb);
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::init_rig rig_get_mode other mode =" << rig_strrmode (mb) << "bw =" << wb;
+#endif
 
           update_other_frequency (f2);
 
@@ -438,7 +409,9 @@ int HamlibTransceiver::do_start ()
               TRACE_CAT ("rig_get_freq frequency =" << f1);
 
               error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &m, &w), tr ("getting mode"));
-              TRACE_CAT ("rig_get_mode mode =" << rig_strrmode (m) << "bw =" << w);
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::init_rig rig_get_mode mode =" << rig_strrmode (m) << "bw =" << w;
+#endif
 
               update_other_frequency (f2);
 
@@ -478,10 +451,15 @@ int HamlibTransceiver::do_start ()
         {
           vfo_t v {RIG_VFO_A};  // assume RX always on VFO A/MAIN
 
-          if (get_vfo_works_ && rig_->caps->get_vfo)
+          if (rig_->caps->get_vfo)
             {
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::init_rig rig_get_vfo current VFO";
+#endif
               error_check (rig_get_vfo (rig_.data (), &v), tr ("getting current VFO")); // has side effect of establishing current VFO inside hamlib
-              TRACE_CAT ("rig_get_vfo current VFO = " << rig_strvfo (v));
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::init_rig rig_get_vfo current VFO = " << rig_strvfo (v);
+#endif
             }
 
           reversed_ = RIG_VFO_B == v;
@@ -489,7 +467,9 @@ int HamlibTransceiver::do_start ()
           if (mode_query_works_ && !(rig_->caps->targetable_vfo & (RIG_TARGETABLE_MODE | RIG_TARGETABLE_PURE)))
             {
               error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &m, &w), tr ("getting current mode"));
-              TRACE_CAT ("rig_get_mode current mode =" << rig_strrmode (m) << "bw =" << w);
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::init_rig rig_get_mode current mode =" << rig_strrmode (m) << "bw =" << w;
+#endif
             }
         }
       update_mode (map_mode (m));
@@ -497,25 +477,24 @@ int HamlibTransceiver::do_start ()
 
   tickle_hamlib_ = true;
 
-  if (is_dummy_ && dummy_frequency_)
-    {
-      // return to where last dummy instance was
-      // TODO: this is going to break down if multiple dummy rigs are used
-      rig_set_freq (rig_.data (), RIG_VFO_CURR, dummy_frequency_);
-      update_rx_frequency (dummy_frequency_);
-      if (RIG_MODE_NONE != dummy_mode_)
-        {
-          rig_set_mode (rig_.data (), RIG_VFO_CURR, dummy_mode_, RIG_PASSBAND_NORMAL);
-          update_mode (map_mode (dummy_mode_));
-        }
-    }
-
   poll ();
 
   TRACE_CAT ("exit" << state () << "reversed =" << reversed_);
 }
 
 void HamlibTransceiver::do_stop ()
+{
+  if (rig_)
+    {
+      rig_close (rig_.data ());
+    }
+
+#if WSJT_TRACE_CAT
+  qDebug () << "HamlibTransceiver::do_stop: state:" << state () << "reversed =" << reversed_;
+#endif
+}
+
+auto HamlibTransceiver::get_vfos () const -> std::tuple<vfo_t, vfo_t>
 {
   if (is_dummy_)
     {
@@ -536,12 +515,17 @@ auto HamlibTransceiver::get_vfos (bool for_split) const -> std::tuple<vfo_t, vfo
   if (get_vfo_works_ && rig_->caps->get_vfo)
     {
       vfo_t v;
+#if WSJT_TRACE_CAT
+      qDebug () << "HamlibTransceiver::get_vfos rig_get_vfo";
+#endif
       error_check (rig_get_vfo (rig_.data (), &v), tr ("getting current VFO")); // has side effect of establishing current VFO inside hamlib
-      TRACE_CAT ("rig_get_vfo VFO = " << rig_strvfo (v));
+#if WSJT_TRACE_CAT
+      qDebug () << "HamlibTransceiver::get_vfos rig_get_vfo VFO = " << rig_strvfo (v);
+#endif
 
       reversed_ = RIG_VFO_B == v;
     }
-  else if (!for_split && set_vfo_works_ && rig_->caps->set_vfo && rig_->caps->set_split_vfo)
+  else if (rig_->caps->set_vfo && rig_->caps->set_split_vfo)
     {
       // use VFO A/MAIN for main frequency and B/SUB for Tx
       // frequency if split since these type of radios can only
@@ -562,13 +546,18 @@ auto HamlibTransceiver::get_vfos (bool for_split) const -> std::tuple<vfo_t, vfo
       std::swap (rx_vfo, tx_vfo);
     }
 
-  TRACE_CAT ("RX VFO = " << rig_strvfo (rx_vfo) << " TX VFO = " << rig_strvfo (tx_vfo));
+#if WSJT_TRACE_CAT
+  qDebug () << "HamlibTransceiver::get_vfos RX VFO = " << rig_strvfo (rx_vfo) << " TX VFO = " << rig_strvfo (tx_vfo);
+#endif
+
   return std::make_tuple (rx_vfo, tx_vfo);
 }
 
-void HamlibTransceiver::do_frequency (Frequency f, MODE m, bool no_ignore)
+void HamlibTransceiver::do_frequency (Frequency f, MODE m)
 {
-  TRACE_CAT (f << "mode:" << m << "reversed:" << reversed_);
+#if WSJT_TRACE_CAT
+  qDebug () << "HamlibTransceiver::do_frequency:" << f << "mode:" << m << "reversed:" << reversed_;
+#endif
 
   // for the 1st time as a band change may cause a recalled mode to be
   // set
@@ -576,10 +565,8 @@ void HamlibTransceiver::do_frequency (Frequency f, MODE m, bool no_ignore)
 
   if (UNK != m)
     {
-      do_mode (m, false);
-
-      // for the 2nd time because a mode change may have caused a
-      // frequency change
+      // for the 1st time as a band change may cause a recalled mode
+      // to be set
       error_check (rig_set_freq (rig_.data (), RIG_VFO_CURR, f), tr ("setting frequency"));
 
       // for the second time because some rigs change mode according
@@ -587,14 +574,26 @@ void HamlibTransceiver::do_frequency (Frequency f, MODE m, bool no_ignore)
       do_mode (m, false);
     }
 
-              // for the second time because some rigs change mode according
-              // to frequency such as the TS-2000 auto mode setting
-              TRACE_CAT ("HamlibTransceiver", "rig_set_mode mode = " << rig_strrmode (new_mode));
-              error_check (rig_set_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NOCHANGE), tr ("setting current VFO mode"));
-            }
-          update_mode (m);
-        }
+  if (UNK != m)
+    {
+      do_mode (m, false);
     }
+
+  if (!is_dummy_)
+    {
+      // for the 2nd time because a mode change may have caused a
+      // frequency change
+      error_check (rig_set_freq (rig_.data (), RIG_VFO_CURR, f), tr ("setting frequency"));
+    }
+
+  if (UNK != m)
+    {
+      // for the second time because some rigs change mode according
+      // to frequency such as the TS-2000 auto mode setting
+      do_mode (m, false);
+    }
+
+  update_rx_frequency (f);
 }
 
 void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore)
@@ -605,7 +604,8 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
                                 // see it
     {
       auto split = tx ? RIG_SPLIT_ON : RIG_SPLIT_OFF;
-      auto vfos = get_vfos (tx);
+      update_split (tx);
+      auto vfos = get_vfos ();
       // auto rx_vfo = std::get<0> (vfos); // or use RIG_VFO_CURR
       auto tx_vfo = std::get<1> (vfos);
 
@@ -624,7 +624,9 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
               // much we can do since the Hamlib Library needs this
               // call at least once to establish the Tx VFO. Best we
               // can do is only do this once per session.
-              TRACE_CAT ("rig_set_split_vfo split =" << split);
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::do_tx_frequency rig_set_split_vfo split =" << split;
+#endif
               auto rc = rig_set_split_vfo (rig_.data (), RIG_VFO_CURR, split, tx_vfo);
               if (tx || (-RIG_ENAVAIL != rc && -RIG_ENIMPL != rc))
                 {
@@ -636,11 +638,16 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
                   // specific rig.
                   error_check (rc, tr ("setting/unsetting split mode"));
                 }
+
               tickle_hamlib_ = false;
-              update_split (tx);
             }
 
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::do_tx_frequency rig_set_split_freq";
+#endif
+
           hamlib_tx_vfo_fixup fixup (rig_.data (), tx_vfo);
+
           // do this before setting the mode because changing band may
           // recall the last mode used on the target band
           error_check (rig_set_split_freq (rig_.data (), RIG_VFO_CURR, tx), tr ("setting split TX frequency"));
@@ -651,18 +658,19 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
               error_check (rig_set_split_vfo (rig_.data (), RIG_VFO_CURR, split, tx_vfo), tr ("setting split mode"));
 
               error_check (rig_get_split_mode (rig_.data (), RIG_VFO_CURR, &current_mode, &current_width), tr ("getting mode of split TX VFO"));
-              TRACE_CAT ("rig_get_split_mode mode = " << rig_strrmode (current_mode) << "bw =" << current_width);
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::do_tx_frequency rig_get_split_mode mode = " << rig_strrmode (current_mode) << "bw =" << current_width;
+#endif
 
               if (UNK != mode && mode_query_works_)
                 {
-                  TRACE_CAT ("rig_set_split_mode mode = " << rig_strrmode (new_mode));
+#if WSJT_TRACE_CAT
+                  qDebug () << "HamlibTransceiver::do_tx_frequency rig_set_split_mode mode = " << rig_strrmode (new_mode);
+#endif
                   error_check (rig_set_split_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NORMAL), tr ("setting split TX VFO mode"));
 
-                  if (new_mode != current_mode)
-                    {
-                      TRACE_CAT ("HamlibTransceiver", "rig_set_mode mode = " << rig_strrmode (new_mode));
-                      error_check (rig_set_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NOCHANGE), tr ("setting current VFO mode"));
-                    }
+                  // do this again as setting the mode may change the frequency
+                  error_check (rig_set_split_freq (rig_.data (), RIG_VFO_CURR, tx), tr ("setting split TX frequency"));
                 }
               update_other_frequency (tx);
             }
@@ -696,7 +704,9 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
       // of split when you switch RX VFO (to set split mode above for
       // example). Also the Elecraft K3 will refuse to go to split
       // with certain VFO A/B mode combinations.
-      TRACE_CAT ("rig_set_split_vfo split =" << split);
+#if WSJT_TRACE_CAT
+      qDebug () << "HamlibTransceiver::do_tx_frequency rig_set_split_vfo split =" << split;
+#endif
       auto rc = rig_set_split_vfo (rig_.data (), RIG_VFO_CURR, split, tx_vfo);
       if (tx || (-RIG_ENAVAIL != rc && -RIG_ENIMPL != rc))
         {
@@ -717,8 +727,7 @@ void HamlibTransceiver::do_tx_frequency (Frequency tx, MODE mode, bool no_ignore
           update_split (tx);
         }
 
-      update_other_frequency (tx);
-    }
+  update_other_frequency (tx);
 }
 
 void HamlibTransceiver::do_mode (MODE mode)
@@ -747,11 +756,44 @@ void HamlibTransceiver::do_mode (MODE mode)
       error_check (rig_get_split_mode (rig_.data (), RIG_VFO_CURR, &current_mode, &current_width), tr ("getting split TX VFO mode"));
       TRACE_CAT ("rig_get_split_mode mode = " << rig_strrmode (current_mode) << "bw =" << current_width);
 
+      rmode_t current_mode;
+      pbwidth_t current_width;
+
+#if WSJT_TRACE_CAT
+      qDebug () << "HamlibTransceiver::do_mode rig_get_mode";
+#endif
+      error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &current_mode, &current_width), tr ("getting current VFO mode"));
+#if WSJT_TRACE_CAT
+      qDebug () << "HamlibTransceiver::do_mode rig_get_mode mode = " << rig_strrmode (current_mode) << "bw =" << current_width;
+#endif
+
+      auto new_mode = map_mode (mode);
       if (new_mode != current_mode)
         {
-          TRACE_CAT ("rig_set_split_mode mode = " << rig_strrmode (new_mode));
-          hamlib_tx_vfo_fixup fixup (rig_.data (), tx_vfo);
-          error_check (rig_set_split_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NORMAL), tr ("setting split TX VFO mode"));
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::do_mode rig_set_mode mode = " << rig_strrmode (new_mode);
+#endif
+          error_check (rig_set_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NORMAL), tr ("setting current VFO mode"));
+        }
+      
+      if (state ().split () && rationalise)
+        {
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::do_mode rig_get_split_mode";
+#endif
+          error_check (rig_get_split_mode (rig_.data (), RIG_VFO_CURR, &current_mode, &current_width), tr ("getting split TX VFO mode"));
+#if WSJT_TRACE_CAT
+          qDebug () << "HamlibTransceiver::do_mode rig_get_split_mode mode = " << rig_strrmode (current_mode) << "bw =" << current_width;
+#endif
+
+          if (new_mode != current_mode)
+            {
+#if WSJT_TRACE_CAT
+              qDebug () << "HamlibTransceiver::do_mode rig_set_split_mode mode = " << rig_strrmode (new_mode);
+#endif
+              hamlib_tx_vfo_fixup fixup (rig_.data (), tx_vfo);
+              error_check (rig_set_split_mode (rig_.data (), RIG_VFO_CURR, new_mode, RIG_PASSBAND_NORMAL), tr ("setting split TX VFO mode"));
+            }
         }
     }
   update_mode (mode);
@@ -772,13 +814,16 @@ void HamlibTransceiver::poll ()
   pbwidth_t w;
   split_t s;
 
-  if (get_vfo_works_ && rig_->caps->get_vfo)
-    {
-      vfo_t v;
-      error_check (rig_get_vfo (rig_.data (), &v), tr ("getting current VFO")); // has side effect of establishing current VFO inside hamlib
-      TRACE_CAT_POLL ("VFO =" << rig_strvfo (v));
-      reversed_ = RIG_VFO_B == v;
-    }
+      if (rig_->caps->get_vfo)
+        {
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+          qDebug () << "HamlibTransceiver::poll rig_get_vfo";
+#endif
+          vfo_t v;
+          error_check (rig_get_vfo (rig_.data (), &v), tr ("getting current VFO")); // has side effect of establishing current VFO inside hamlib
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+          qDebug () << "HamlibTransceiver::poll rig_get_vfo VFO = " << rig_strvfo (v);
+#endif
 
   error_check (rig_get_freq (rig_.data (), RIG_VFO_CURR, &f), tr ("getting current VFO frequency"));
   TRACE_CAT_POLL ("rig_get_freq frequency =" << f);
@@ -801,35 +846,78 @@ void HamlibTransceiver::poll ()
       update_other_frequency (f);
     }
 
-  error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &m, &w), tr ("getting current VFO mode"));
-  TRACE_CAT_POLL ("rig_get_mode mode =" << rig_strrmode (m) << "bw =" << w);
-  update_mode (map_mode (m));
+      if (state ().split () && (rig_->caps->targetable_vfo & (RIG_TARGETABLE_FREQ | RIG_TARGETABLE_PURE)))
+        {
+          // only read "other" VFO if in split, this allows rigs like
+          // FlexRadio to work in Kenwood TS-2000 mode despite them
+          // not having a FB; command
 
-  if (!is_dummy_ && rig_->caps->get_split_vfo && split_query_works_)
-    {
-      vfo_t v {RIG_VFO_NONE};		// so we can tell if it doesn't get updated :(
-      auto rc = rig_get_split_vfo (rig_.data (), RIG_VFO_CURR, &s, &v);
-      if (-RIG_OK == rc && RIG_SPLIT_ON == s)
-        {
-          TRACE_CAT_POLL ("rig_get_split_vfo split = " << s << " VFO = " << rig_strvfo (v));
-          update_split (true);
-          // if (RIG_VFO_A == v)
-          // 	{
-          // 	  reversed_ = true;	// not sure if this helps us here
-          // 	}
+          // we can only probe current VFO unless rig supports reading
+          // the other one directly because we can't glitch the Rx
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+          qDebug () << "HamlibTransceiver::poll rig_get_freq other VFO";
+#endif
+          error_check (rig_get_freq (rig_.data ()
+                                     , reversed_
+                                     ? (rig_->state.vfo_list & RIG_VFO_A ? RIG_VFO_A : RIG_VFO_MAIN)
+                                     : (rig_->state.vfo_list & RIG_VFO_B ? RIG_VFO_B : RIG_VFO_SUB)
+                                     , &f), tr ("getting current VFO frequency"));
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+          qDebug () << "HamlibTransceiver::poll rig_get_freq other VFO =" << f;
+#endif
+
+          update_other_frequency (f);
         }
-      else if (-RIG_OK == rc)	// not split
+
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+      qDebug () << "HamlibTransceiver::poll rig_get_mode";
+#endif
+      error_check (rig_get_mode (rig_.data (), RIG_VFO_CURR, &m, &w), tr ("getting current VFO mode"));
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+      qDebug () << "HamlibTransceiver::poll rig_get_mode mode =" << rig_strrmode (m) << "bw =" << w;
+#endif
+
+      update_mode (map_mode (m));
+
+      if (rig_->caps->get_split_vfo && split_query_works_)
         {
-          TRACE_CAT_POLL ("rig_get_split_vfo split = " << s << " VFO = " << rig_strvfo (v));
-          update_split (false);
-        }
-      else
-        {
-          // Some rigs (Icom) don't have a way of reporting SPLIT
-          // mode
-          TRACE_CAT_POLL ("rig_get_split_vfo can't do on this rig");
-          // just report how we see it based on prior commands
-          split_query_works_ = false;
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+          qDebug () << "HamlibTransceiver::poll rig_get_split_vfo";
+#endif
+          vfo_t v {RIG_VFO_NONE};		// so we can tell if it doesn't get updated :(
+          auto rc = rig_get_split_vfo (rig_.data (), RIG_VFO_CURR, &s, &v);
+          if (-RIG_OK == rc && RIG_SPLIT_ON == s)
+            {
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+              qDebug () << "HamlibTransceiver::poll rig_get_split_vfo split = " << s << " VFO = " << rig_strvfo (v);
+#endif
+
+              update_split (true);
+              // if (RIG_VFO_A == v)
+              // 	{
+              // 	  reversed_ = true;	// not sure if this helps us here
+              // 	}
+            }
+          else if (-RIG_OK == rc)	// not split
+            {
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+              qDebug () << "HamlibTransceiver::poll rig_get_split_vfo split = " << s << " VFO = " << rig_strvfo (v);
+#endif
+
+              update_split (false);
+            }
+          else
+            {
+              // Some rigs (Icom) don't have a way of reporting SPLIT
+              // mode
+
+#if WSJT_TRACE_CAT && WSJT_TRACE_CAT_POLLS
+              qDebug () << "HamlibTransceiver::poll rig_get_split_vfo can't do on this rig";
+#endif
+
+              // just report how we see it based on prior commands
+              split_query_works_ = false;
+            }
         }
     }
 

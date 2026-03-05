@@ -11,6 +11,70 @@ namespace
   unsigned const polls_to_stabilize {3};
 }
 
+// Internal implementation of the PollingTransceiver class.
+class PollingTransceiver::impl final
+  : public QObject
+{
+  Q_OBJECT;
+
+public:
+  impl (PollingTransceiver * self, int poll_interval)
+    : QObject {self}
+    , self_ {self}
+    , interval_ {poll_interval}
+    , poll_timer_ {nullptr}
+    , retries_ {0}
+  {
+  }
+
+private:
+  impl (impl const&) = delete;
+  impl& operator = (impl const&) = delete;
+
+  void start_timer ()
+  {
+    if (interval_)
+      {
+        if (!poll_timer_)
+          {
+            poll_timer_ = new QTimer {this}; // pass ownership to QObject which handles destruction for us
+
+            connect (poll_timer_, &QTimer::timeout, this, &PollingTransceiver::impl::handle_timeout);
+          }
+        poll_timer_->start (interval_);
+      }
+  }
+
+  void stop_timer ()
+  {
+    if (poll_timer_)
+      {
+        poll_timer_->stop ();
+      }
+  }
+
+  Q_SLOT void handle_timeout ();
+
+  PollingTransceiver * self_; // our owner so we can call methods
+  int interval_;    // polling interval in milliseconds
+  QTimer * poll_timer_;
+
+  // keep a record of the last state signalled so we can elide
+  // duplicate updates
+  Transceiver::TransceiverState last_signalled_state_;
+
+  // keep a record of expected state so we can compare with actual
+  // updates to determine when state changes have bubbled through
+  Transceiver::TransceiverState next_state_;
+
+  unsigned retries_;            // number of incorrect polls left
+
+  friend class PollingTransceiver;
+};
+
+#include "PollingTransceiver.moc"
+
+
 PollingTransceiver::PollingTransceiver (int poll_interval)
   : interval_ {poll_interval * 1000}
   , poll_timer_ {nullptr}
@@ -63,19 +127,19 @@ void PollingTransceiver::do_post_frequency (Frequency f, MODE m)
   // take care not to set the expected next mode to unknown since some
   // callers use mode == unknown to signify that they do not know the
   // mode and don't care
-  if (next_state_.frequency () != f || (m != UNK && next_state_.mode () != m))
+  if (m_->next_state_.frequency () != f || (m != UNK && m_->next_state_.mode () != m))
     {
       // update expected state with new frequency and set poll count
-      next_state_.frequency (f);
+      m_->next_state_.frequency (f);
       if (m != UNK)
         {
-          next_state_.mode (m);
+          m_->next_state_.mode (m);
         }
-      retries_ = polls_to_stabilize;
+      m_->retries_ = polls_to_stabilize;
     }
 }
 
-void PollingTransceiver::do_post_tx_frequency (Frequency f, MODE)
+void PollingTransceiver::do_post_tx_frequency (Frequency f, bool /* rationalize */)
 {
   if (next_state_.tx_frequency () != f)
     {
@@ -87,10 +151,10 @@ void PollingTransceiver::do_post_tx_frequency (Frequency f, MODE)
     }
 }
 
-void PollingTransceiver::do_post_mode (MODE m)
+void PollingTransceiver::do_post_mode (MODE m, bool /*rationalize_mode*/)
 {
   // we don't ever expect mode to goto to unknown
-  if (m != UNK && next_state_.mode () != m)
+  if (m != UNK && m_->next_state_.mode () != m)
     {
       // update expected state with new mode and set poll count
       next_state_.mode (m);
@@ -105,6 +169,16 @@ void PollingTransceiver::do_post_ptt (bool p)
       // update expected state with new PTT and set poll count
       next_state_.ptt (p);
       retries_ = 0;             // fast feedback on PTT
+    }
+}
+
+void PollingTransceiver::do_post_ptt (bool p)
+{
+  if (m_->next_state_.ptt () != p)
+    {
+      // update expected state with new PTT and set poll count
+      m_->next_state_.ptt (p);
+      m_->retries_ = polls_to_stabilize;
     }
 }
 

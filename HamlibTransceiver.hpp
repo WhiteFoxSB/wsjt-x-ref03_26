@@ -34,9 +34,9 @@ class HamlibTransceiver final
  private:
   int do_start () override;
   void do_stop () override;
-  void do_frequency (Frequency, MODE) override;
-  void do_tx_frequency (Frequency, bool rationalise_mode) override;
-  void do_mode (MODE, bool rationalise) override;
+  void do_frequency (Frequency, MODE = UNK) override;
+  void do_tx_frequency (Frequency, bool rationalise_mode = true) override;
+  void do_mode (MODE, bool rationalise = true) override;
   void do_ptt (bool) override;
 
   void poll () override;
@@ -46,7 +46,7 @@ class HamlibTransceiver final
   QByteArray get_conf (char const * item);
   Transceiver::MODE map_mode (rmode_t) const;
   rmode_t map_mode (Transceiver::MODE mode) const;
-  std::tuple<vfo_t, vfo_t> get_vfos (bool for_split) const;
+  std::tuple<vfo_t, vfo_t> get_vfos () const;
 
   struct RIGDeleter {static void cleanup (RIG *);};
   QScopedPointer<RIG, RIGDeleter> rig_;
@@ -62,14 +62,10 @@ class HamlibTransceiver final
 
   bool mutable reversed_;
 
-  bool freq_query_works_;
-  bool mode_query_works_;
   bool split_query_works_;
   bool tickle_hamlib_;          // Hamlib requires a
                                 // rig_set_split_vfo() call to
                                 // establish the Tx VFO
-  bool get_vfo_works_;          // Net rigctl promises what it can't deliver
-  bool set_vfo_works_;          // More rigctl promises which it can't deliver
 };
 
 #endif

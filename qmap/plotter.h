@@ -148,8 +148,6 @@ private:
   double  m_dialFreq;
   double  m_xOffset;
 
-  float   m_sum[2048];
-
   qint32  m_dBStepSize;
   qint32  m_FreqUnits;
   qint32  m_hdivs;

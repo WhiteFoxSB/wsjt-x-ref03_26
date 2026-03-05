@@ -121,25 +121,24 @@ float DecodedText::dt() const
 */
 
 // find and extract any report. Returns true if this is a standard message
-bool DecodedText::report(QString const& myBaseCall, QString const& dxBaseCall, /*mod*/QString& report) const
+bool DecodedText::report(QString const& myBaseCall, QString const& dxBaseCall, /*mod*/QString& report)
 {
   if (message_.size () < 1) return false;
 
-  QStringList const& w = message_.split(" ",QString::SkipEmptyParts);
-  if (w.size ()
-      && is_standard_ && (w[0] == myBaseCall
-                          || w[0].endsWith ("/" + myBaseCall)
-                          || w[0].startsWith (myBaseCall + "/")
-                          || (w.size () > 1 && !dxBaseCall.isEmpty ()
-                              && (w[1] == dxBaseCall
-                                  || w[1].endsWith ("/" + dxBaseCall)
-                                  || w[1].startsWith (dxBaseCall + "/")))))
+    QStringList w=msg.split(" ",QString::SkipEmptyParts);
+    if(b && (w[0] == myBaseCall
+             || w[0].endsWith ("/" + myBaseCall)
+             || w[0].startsWith (myBaseCall + "/")
+             || (w.size () > 1 && !dxBaseCall.isEmpty ()
+                 && (w[1] == dxBaseCall
+                     || w[1].endsWith ("/" + dxBaseCall)
+                     || w[1].startsWith (dxBaseCall + "/")))))
     {
-      QString tt="";
-      if(w.size() > 2) tt=w[2];
-      bool ok;
-      auto i1=tt.toInt(&ok);
-      if (ok and i1>=-50 and i1<50)
+        QString tt="";
+        if(w.size() > 2) tt=w[2];
+        bool ok;
+        i1=tt.toInt(&ok);
+        if (ok and i1>=-50 and i1<50)
         {
           report = tt;
         }

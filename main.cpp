@@ -108,6 +108,8 @@ int main(int argc, char *argv[])
       a.setApplicationName ("WSJT-X");
       a.setApplicationVersion (version ());
 
+      bool multiple {false};
+
 #if QT_VERSION >= 0x050200
       QCommandLineParser parser;
       parser.setApplicationDescription ("\n" PROJECT_SUMMARY_DESCRIPTION);
@@ -152,7 +154,6 @@ int main(int argc, char *argv[])
       QStandardPaths::setTestModeEnabled (parser.isSet (test_option));
 
       // support for multiple instances running from a single installation
-      bool multiple {false};
       if (parser.isSet (rig_option) || parser.isSet (test_option))
         {
           auto temp_name = parser.value (rig_option);
@@ -213,8 +214,10 @@ int main(int argc, char *argv[])
 #endif
 
 #if WSJT_QDEBUG_TO_FILE
-      // Open a trace file
-      TraceFile trace_file {temp_dir.absoluteFilePath (a.applicationName () + "_trace.log")};
+      // // open a trace file
+      TraceFile trace_file {QDir {QStandardPaths::writableLocation (QStandardPaths::TempLocation)}.absoluteFilePath (a.applicationName () + "_trace.log")};
+
+      // announce to trace file
       qDebug () << program_title (revision ()) + " - Program startup";
 #endif
 

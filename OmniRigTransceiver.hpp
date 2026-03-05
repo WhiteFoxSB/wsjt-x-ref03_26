@@ -34,14 +34,14 @@ public:
 
   int do_start () override;
   void do_stop () override;
-  void do_frequency (Frequency, MODE) override;
+  void do_frequency (Frequency, MODE = UNK) override;
   void do_tx_frequency (Frequency, bool rationalise_mode) override;
   void do_mode (MODE, bool rationalise) override;
   void do_ptt (bool on) override;
   void do_sync (bool force_signal, bool no_poll) override;
 
 private:
-  Q_SLOT void timeout_check ();
+  Q_SLOT void online_check ();
   Q_SLOT void handle_COM_exception (int,  QString, QString, QString);
   Q_SLOT void handle_visible_change ();
   Q_SLOT void handle_rig_type_change (int rig_number);

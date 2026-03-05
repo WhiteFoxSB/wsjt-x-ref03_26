@@ -108,6 +108,7 @@ OmniRigTransceiver::OmniRigTransceiver (std::unique_ptr<TransceiverBase> wrapped
   , writable_params_ {0}
   , send_update_signal_ {false}
   , reversed_ {false}
+  , starting_ {true}
 {
 }
 
@@ -189,9 +190,7 @@ void OmniRigTransceiver::do_start ()
     .arg (writable_params_, 8, 16, QChar ('0'))
     .arg (rig_number_).toLocal8Bit ());
 
-  TRACE_CAT ("OmniRig status:" << rig_->StatusStr ());
-
-  init_rig ();
+  QTimer::singleShot (5000, this, SLOT (online_check ()));
 }
 
 void OmniRigTransceiver::do_stop ()
@@ -221,33 +220,42 @@ void OmniRigTransceiver::online_check ()
 {
   if (OmniRig::ST_ONLINE != rig_->Status ())
     {
-      offline ("OmniRig rig went offline for more than 5 seconds");
+      if (--startup_poll_countdown_)
+        {
+          init_rig ();
+          QTimer::singleShot (5000, this, SLOT (online_check ()));
+        }
+      else
+        {
+          startup_poll_countdown_ = 2;
+
+          // signal that we haven't seen anything from OmniRig
+          offline ("OmniRig initialisation timeout");
+        }
     }
-  else
+  else if (OmniRig::ST_ONLINE != rig_->Status ())
     {
-      init_rig ();
+      offline ("OmniRig rig went offline for more than 5 seconds");
     }
 }
 
 void OmniRigTransceiver::init_rig ()
 {
-  if (OmniRig::ST_ONLINE != rig_->Status ())
+  if (state ().split ())
     {
-      QTimer::singleShot (5000, this, SLOT (online_check ()));
+#if WSJT_TRACE_CAT
+      qDebug () << "OmniRigTransceiver::init_rig: set split";
+#endif
+
+      rig_->SetSplitMode (state ().frequency (), state ().tx_frequency ());
     }
   else
     {
-      update_rx_frequency (rig_->GetRxFrequency ());
-      if (state ().split ())
-        {
-          TRACE_CAT ("set split");
-          rig_->SetSplitMode (state ().frequency (), state ().tx_frequency ());
-        }
-      else
-        {
-          TRACE_CAT ("set simplex");
-          rig_->SetSimplexMode (state ().frequency ());
-        }
+#if WSJT_TRACE_CAT
+      qDebug () << "OmniRigTransceiver::init_rig: set simplex";
+#endif
+
+      rig_->SetSimplexMode (state ().frequency ());
     }
 }
 
@@ -292,10 +300,27 @@ void OmniRigTransceiver::handle_status_change (int rig_number)
 {
   if (rig_number_ == rig_number)
     {
-      TRACE_CAT (QString {"OmniRig status change: new status for rig %1 = "}.arg (rig_number).toLocal8Bit () << rig_->StatusStr ().toLocal8Bit ());
+#if WSJT_TRACE_CAT
+      qDebug ()
+        << QString ("OmniRig status change: new status for rig %1 = ").arg (rig_number).toLocal8Bit () << rig_->StatusStr ().toLocal8Bit ();
+#endif
+
       if (OmniRig::ST_ONLINE != rig_->Status ())
         {
           QTimer::singleShot (5000, this, SLOT (online_check ()));
+        }
+      else if (starting_)
+        {
+          starting_ = false;
+
+          TransceiverState old_state {state ()};
+          init_rig ();
+
+          if (old_state != state () || send_update_signal_)
+            {
+              update_complete ();
+              send_update_signal_ = false;
+            }
         }
     }
 }
@@ -561,13 +586,17 @@ void OmniRigTransceiver::do_ptt (bool on)
   update_PTT (on);
 }
 
-void OmniRigTransceiver::do_frequency (Frequency f, MODE m, bool /*no_ignore*/)
+void OmniRigTransceiver::do_frequency (Frequency f, MODE m)
 {
-  TRACE_CAT (f << state ());
+#if WSJT_TRACE_CAT
+  qDebug () << "OmniRigTransceiver::do_frequency:" << f << state ();
+#endif
+
   if (UNK != m)
     {
-      do_mode (m);
+      do_mode (m, false);
     }
+
   if (OmniRig::PM_FREQ & writable_params_)
     {
       rig_->SetFreq (f);

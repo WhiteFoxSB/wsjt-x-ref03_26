@@ -14,9 +14,11 @@ set (CPACK_STRIP_FILES TRUE)
 #
 # components
 #
-#set (CPACK_COMPONENTS_ALL runtime)
+#set (CPACK_COMPONENTS_ALL runtime kvasd)
 #set (CPACK_COMPONENT_RUNTIME_DISPLAY_NAME "@PROJECT_NAME@ Application")
 #set (CPACK_COMPONENT_RUNTIME_DESCRIPTION "@WSJTX_DESCRIPTION_SUMMARY@")
+#set (CPACK_COMPONENT_KVASD_DISPLAY_NAME "KVASD Reed Solomon Decoder")
+#set (CPACK_COMPONENT_KVASD_DESCRIPTION "Optional decoder component")
 
 if (CPACK_GENERATOR MATCHES "NSIS")
   set (CPACK_STRIP_FILES FALSE)	# breaks Qt packaging on Windows
@@ -210,18 +212,11 @@ skip_kvasd:
     )
 
   set (CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-    ; install the kvasd executable and ensure it can be executed
+    ; install the kvasd executable
     \${If} $INSTALL_KVASD = \${BST_CHECKED}
         \${AndIf} \${FileExists} $KVASD_EXECUTABLE
       DetailPrint 'Installing: $INSTDIR\\@WSJT_BIN_DESTINATION@\\kvasd@CMAKE_EXECUTABLE_SUFFIX@'
       Rename $KVASD_EXECUTABLE '$INSTDIR\\@WSJT_BIN_DESTINATION@\\kvasd@CMAKE_EXECUTABLE_SUFFIX@'
-      AccessControl::ClearOnFile '$INSTDIR\\@WSJT_BIN_DESTINATION@\\kvasd@CMAKE_EXECUTABLE_SUFFIX@' '(BU)' 'GenericRead + GenericExecute'
-      Pop $R0
-      \${If} $R0 != ok
-        Pop $R0
-        MessageBox MB_OK 'Failed to set KVASD file permissions.\\n$R0'
-        Abort
-      \${EndIf}
     \${EndIf}"
     )
 

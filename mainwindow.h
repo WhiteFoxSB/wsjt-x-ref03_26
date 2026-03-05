@@ -354,6 +354,12 @@ private:
   SoundOutput * m_soundOutput;
   QThread m_audioThread;
 
+  Detector m_detector;
+  SoundInput m_soundInput;
+  Modulator m_modulator;
+  SoundOutput m_soundOutput;
+  QThread * m_audioThread;
+
   qint64  m_msErase;
   qint64  m_secBandChanged;
   qint64  m_freqMoon;
@@ -391,22 +397,9 @@ private:
   qint32  m_inGain;
   qint32  m_ncw;
   qint32  m_secID;
-  qint32  m_idleMinutes;
-  qint32  m_nSubMode;
-  qint32  m_nclearave;
-  qint32  m_minSync;
-  qint32  m_dBm;
-  qint32  m_pctx;
-  qint32  m_nseq;
-  qint32  m_nWSPRdecodes;
-  qint32  m_k0;
-  qint32  m_kdone;
-  qint32  m_nPick;
-  FrequencyList_v2::const_iterator m_frequency_list_fcal_iter;
-  qint32  m_nTx73;
-  qint32  m_UTCdisk;
-  qint32  m_wait;
-  qint32  m_i3bit;
+  qint32  m_repeatMsg;
+  qint32  m_watchdogLimit;
+  qint32  m_astroFont;
 
   bool    m_btxok;		//True if OK to transmit
   bool    m_diskData;
@@ -541,8 +534,7 @@ private:
   QString m_cmndP1;
   QString m_msgSent0;
   QString m_fileToSave;
-  QString m_calls;
-  QString m_CQtype;
+  QString  m_band;
 
   QSet<QString> m_pfx;
   QSet<QString> m_sfx;

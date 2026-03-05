@@ -11,7 +11,6 @@
 #include <QRegExp>
 #include <QDesktopServices>
 #include <QUrl>
-#include <QStandardPaths>
 #include <QDir>
 #include <QDebug>
 #include <QtConcurrent/QtConcurrentRun>
@@ -86,7 +85,6 @@ private:
 MainWindow::MainWindow(bool multiple, QSettings * settings, QSharedMemory *shdmem,
                        unsigned downSampleFactor, QWidget *parent) :
   QMainWindow(parent),
-  m_dataDir {QStandardPaths::writableLocation (QStandardPaths::DataLocation)},
   m_revision {revision ()},
   m_multiple {multiple},
   m_settings (settings),
@@ -713,14 +711,12 @@ void MainWindow::on_actionSettings_triggered()               //Setup Dialog
   ui->readFreq->setStyleSheet("");
   ui->readFreq->setEnabled(false);
 
-  // things that might change that we need know about
   auto callsign = m_config.my_callsign ();
 
   if (QDialog::Accepted == m_config.exec ())
     {
       if (m_config.my_callsign () != callsign)
         {
-          m_baseCall = Radio::base_callsign (m_config.my_callsign ());
           morse_(const_cast<char *> (m_config.my_callsign ().toLatin1().constData())
                  , const_cast<int *> (icw)
                  , &m_ncw
@@ -767,18 +763,10 @@ void MainWindow::on_monitorButton_clicked (bool checked)
         {
           m_diskData = false;	// no longer reading WAV files
 
-          Frequency operating_frequency {m_dialFreq};
-          if (m_config.monitor_last_used ())
-            {
-              // put rig back where it was when last in control
-              operating_frequency = m_lastMonitoredFrequency;
-              Q_EMIT m_config.transceiver_frequency (operating_frequency);
-            }
-          qsy (operating_frequency);
-          if (m_config.monitor_last_used ())
-            {
-              setXIT (ui->TxFreqSpinBox->value ());
-            }
+          // put rig back where it was when last in control
+          Q_EMIT m_config.transceiver_frequency (m_lastMonitoredFrequency);
+          qsy (m_lastMonitoredFrequency);
+          setXIT (ui->TxFreqSpinBox->value ());
         }
 
       Q_EMIT m_config.sync_transceiver (true, checked); // gets
@@ -1448,9 +1436,11 @@ void MainWindow::readFromStdout()                             //readFromStdout
         DecodedText decodedtext;
         decodedtext = t.replace("\n",""); //t.replace("\n","").mid(0,t.length()-4);
 
+        auto my_base_call = baseCall (m_config.my_callsign ());
+
         // the left band display
         ui->decodedTextBrowser->displayDecodedText (decodedtext
-                                                    , m_baseCall
+                                                    , my_base_call
                                                     , m_config.DXCC ()
                                                     , m_logBook
                                                     , m_config.color_CQ()
@@ -1461,14 +1451,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         if (abs(decodedtext.frequencyOffset() - m_wideGraph->rxFreq()) <= 10) // this msg is within 10 hertz of our tuned frequency
           {
             // the right QSO window
-            ui->decodedTextBrowser2->displayDecodedText(decodedtext
-                                                        , m_baseCall
-                                                        , false
-                                                        , m_logBook
-                                                        , m_config.color_CQ()
-                                                        , m_config.color_MyCall()
-                                                        , m_config.color_DXCC()
-                                                        , m_config.color_NewCall());
+            ui->decodedTextBrowser2->displayDecodedText(decodedtext,my_base_call,false,m_logBook);
 
             bool b65=decodedtext.isJT65();
             if(b65 and m_modeTx!="JT65") on_pbTxMode_clicked();
@@ -1479,8 +1462,8 @@ void MainWindow::readFromStdout()                             //readFromStdout
         postDecode (true, decodedtext.string ());
 
         // find and extract any report for myCall
-        bool stdMsg = decodedtext.report(m_baseCall
-                                         , Radio::base_callsign (ui->dxCallEntry-> text ().toUpper ().trimmed ())
+        bool stdMsg = decodedtext.report(my_base_call
+                                         , baseCall (ui->dxCallEntry-> text ().toUpper ().trimmed ())
                                          , /*mod*/m_rptRcvd);
 
         // extract details and send to PSKreporter
@@ -1650,26 +1633,19 @@ void MainWindow::guiUpdate()
     ba2msg(ba,message);
     //    ba2msg(ba,msgsent);
     int len1=22;
-    int ichk=0;
-    if (m_lastMessageSent != m_currentMessage
-        || m_lastMessageType != m_currentMessageType)
-      {
-        m_lastMessageSent = m_currentMessage;
-        m_lastMessageType = m_currentMessageType;
-      }
-    m_currentMessageType = 0;
+    int ichk=0,itype=0;
     if(m_modeTx=="JT9") genjt9_(message
                                 , &ichk
                                 , msgsent
                                 , const_cast<int *> (itone)
-                                , &m_currentMessageType
+                                , &itype
                                 , len1
                                 , len1);
     if(m_modeTx=="JT65") gen65_(message
                                 , &ichk
                                 , msgsent
                                 , const_cast<int *> (itone)
-                                , &m_currentMessageType
+                                , &itype
                                 , len1
                                 , len1);
     msgsent[22]=0;
@@ -1701,28 +1677,15 @@ void MainWindow::guiUpdate()
         }
     }
 
-    auto t2 = QDateTime::currentDateTimeUtc ().toString ("hhmm");
-    icw[0] = 0;
-    auto msg_parts = m_currentMessage.split (' ', QString::SkipEmptyParts);
-    auto is_73 = message_is_73 (m_currentMessageType, msg_parts);
-    m_sentFirst73 = is_73
-      && !message_is_73 (m_lastMessageType, m_lastMessageSent.split (' ', QString::SkipEmptyParts));
-    if (m_sentFirst73)
-      {
-        m_qsoStop=t2;
-        if(m_config.id_after_73 ())
-          {
-            icw[0] = m_ncw;
-          }
-        if (m_config.prompt_to_log () && !m_tune)
-          {
-            logQSOTimer->start (0);
-          }
-      }
-    if (is_73 && m_config.disable_TX_on_73 ())
-      {
-        auto_tx_mode (false);
-      }
+    QStringList w=t.split(" ",QString::SkipEmptyParts);
+    t="";
+    if(w.length()==3) t=w[2];
+    icw[0]=0;
+    m_sent73=(t=="73" or itype==6);
+    if(m_sent73)  {
+      if(m_config.id_after_73 ())  icw[0]=m_ncw;
+      if(m_config.prompt_to_log () && !m_tune) logQSOTimer->start(200);
+    }
 
     if(m_config.id_interval () >0) {
       int nmin=(m_sec0-m_secID)/60;
@@ -1732,30 +1695,24 @@ void MainWindow::guiUpdate()
       }
     }
 
-    if (m_currentMessageType < 6 && msg_parts.length() >= 3
-       && (msg_parts[1] == m_config.my_callsign () || msg_parts[1] == m_baseCall))
-      {
-        int i1;
-        bool ok;
-        i1 = msg_parts[2].toInt(&ok);
-        if(ok and i1>=-50 and i1<50)
-          {
-            m_rptSent = msg_parts[2];
-            m_qsoStart = t2;
-          }
-        else
-          {
-            if (msg_parts[2].mid (0, 1) == "R")
-              {
-                i1 = msg_parts[2].mid (1).toInt (&ok);
-                if (ok and i1 >= -50 and i1 < 50)
-                  {
-                    m_rptSent = msg_parts[2].mid (1);
-                    m_qsoStart = t2;
-                  }
-              }
+    QString t2=QDateTime::currentDateTimeUtc().toString("hhmm");
+    if(itype<6 and w.length()>=3 and w[1]==m_config.my_callsign ()) {
+      int i1;
+      bool ok;
+      i1=t.toInt(&ok);
+      if(ok and i1>=-50 and i1<50) {
+        m_rptSent=t;
+        m_qsoStart=t2;
+      } else {
+        if(t.mid(0,1)=="R") {
+          i1=t.mid(1).toInt(&ok);
+          if(ok and i1>=-50 and i1<50) {
+            m_rptSent=t.mid(1);
+            m_qsoStart=t2;
           }
       }
+    }
+    if(itype==6 or (w.length()==3 and w[2]=="73")) m_qsoStop=t2;
     m_restart=false;
   }
   else
@@ -2050,6 +2007,16 @@ void MainWindow::processMessage(QString const& messages, int position, bool ctrl
       return;
     }
 
+  QString hiscall;
+  QString hisgrid;
+  decodedtext.deCallAndGrid(/*out*/hiscall,hisgrid);
+  // basic valid call sign check i.e. contains at least one digit and
+  // one letter next to each other
+  if (!hiscall.contains (QRegularExpression {R"(\d[[:upper:]]|[[:upper:]]\d)"}))
+    {
+      return;
+    }
+
   // only allow automatic mode changes when not transmitting
   if (!m_transmitting)
     {
@@ -2088,17 +2055,12 @@ void MainWindow::processMessage(QString const& messages, int position, bool ctrl
         }
     }
 
+  auto my_base_call = baseCall (m_config.my_callsign ());
+
   int i9=m_QSOText.indexOf(decodedtext.string());
   if (i9<0 and !decodedtext.isTX())
     {
-      ui->decodedTextBrowser2->displayDecodedText(decodedtext
-                                                  , m_baseCall
-                                                  , false
-                                                  , m_logBook
-                                                  , m_config.color_CQ()
-                                                  , m_config.color_MyCall()
-                                                  , m_config.color_DXCC()
-                                                  , m_config.color_NewCall());
+      ui->decodedTextBrowser2->displayDecodedText(decodedtext,my_base_call,false,m_logBook);
       m_QSOText=decodedtext;
     }
 
@@ -2115,11 +2077,8 @@ void MainWindow::processMessage(QString const& messages, int position, bool ctrl
       return;
     }
 
-  // prior DX call (possible QSO partner)
-  auto qso_partner_base_call = Radio::base_callsign (ui->dxCallEntry-> text ().toUpper ().trimmed ());
-
-  auto base_call = Radio::base_callsign (hiscall);
-  if (base_call != Radio::base_callsign (ui->dxCallEntry-> text ().toUpper ().trimmed ()) || base_call != hiscall)
+  auto base_call = baseCall (hiscall);
+  if (base_call != baseCall (ui->dxCallEntry-> text ().toUpper ().trimmed ()) || base_call != hiscall)
     {
       // his base call different or his call more qualified
       // i.e. compound version of same base call
@@ -2142,10 +2101,9 @@ void MainWindow::processMessage(QString const& messages, int position, bool ctrl
 
   // determine the appropriate response to the received msg
   auto dtext = " " + decodedtext.string () + " ";
-  if(dtext.contains (" " + m_baseCall + " ")
-     || dtext.contains ("/" + m_baseCall + " ")
-     || dtext.contains (" " + m_baseCall + "/")
-     || (firstcall == "DE" && ((t4.size () > 7 && t4.at(7) != "73") || t4.size () <= 7)))
+  if(dtext.contains (" " + my_base_call + " ")
+     || dtext.contains ("/" + my_base_call + " ")
+     || dtext.contains (" " + my_base_call + "/"))
     {
       if (t4.size () > 7   // enough fields for a normal msg
           and !gridOK (t4.at (7))) // but no grid on end of msg
@@ -2283,9 +2241,9 @@ void MainWindow::genStdMsgs(QString rpt)                       //genStdMsgs()
     msgtype(t, ui->tx5->lineEdit ());
   }
 
-  if(m_config.my_callsign () != m_baseCall) {
+  if(m_config.my_callsign ()!=myBase) {
     if(shortList(m_config.my_callsign ())) {
-      t=hisBase + " " + m_config.my_callsign ();
+      t=hisCall + " " + m_config.my_callsign ();
       msgtype(t, ui->tx1);
       t="CQ " + m_config.my_callsign ();
       msgtype(t, ui->tx6);
@@ -2770,7 +2728,7 @@ void MainWindow::on_actionErase_wsjtx_log_adi_triggered()
 
 void MainWindow::on_actionOpen_log_directory_triggered ()
 {
-  QDesktopServices::openUrl (QUrl::fromLocalFile (m_dataDir.absolutePath ()));
+  QDesktopServices::openUrl (QUrl::fromLocalFile (m_config.data_path ().absolutePath ()));
 }
 
 bool MainWindow::gridOK(QString g)
@@ -3349,99 +3307,5 @@ void MainWindow::transmitDisplay (bool transmitting)
         {
           ui->pbTxMode->setEnabled (false);
         }
-    }
-}
-
-// Takes a decoded CQ line and sets it up for reply
-void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text)
-{
-  if (!m_config.accept_udp_requests ())
-    {
-      return;
-    }
-
-  auto decode_parts = message_text.split (' ', QString::SkipEmptyParts);
-
-  if (decode_parts.contains ("CQ") || decode_parts.contains ("QRZ"))
-    {
-      // a message we are willing to accept
-      auto cqtext = QString {"%1 %2 %3 %4 %5 %6"}.arg (time.toString ("hhmm"))
-                                                    .arg (snr, 3)
-                                                    .arg (delta_time, 4, 'f', 1)
-                                                    .arg (delta_frequency, 4)
-                                                    .arg (mode)
-                                                    .arg (message_text);
-      auto messages = ui->decodedTextBrowser->toPlainText ();
-      auto position = messages.lastIndexOf (cqtext);
-      if (position >= 0)
-        {
-          if (m_config.udpWindowToFront ())
-            {
-              show ();
-              raise ();
-              activateWindow ();
-            }
-          if (m_config.udpWindowRestore () && isMinimized ())
-            {
-              showNormal ();
-              raise ();
-            }
-          // find the linefeed at the end of the line
-          position = ui->decodedTextBrowser->toPlainText().indexOf("\n",position);
-          processMessage (messages, position, false);
-        }
-      else
-        {
-          qDebug () << "reply to CQ request ignored, decode not found:" << cqtext;
-        }
-    }
-  else
-    {
-      qDebug () << "rejecting UDP request to reply as decode is not a CQ or QRZ";
-    }
-}
-
-void MainWindow::replayDecodes ()
-{
-  // we accept this request even if the setting to accept UDP requests
-  // is not checked
-  Q_FOREACH (auto const& message, ui->decodedTextBrowser->toPlainText ().split ('\n', QString::SkipEmptyParts))
-    {
-      if (message.size() >= 4 && message.left (4) != "----")
-        {
-          auto eom_pos = message.indexOf (' ', 35);
-          // we always want at least the characters to position 35
-          if (eom_pos < 35)
-            {
-              eom_pos = message.size () - 1;
-            }
-          postDecode (false, message.left (eom_pos + 1));
-        }
-    }
-  statusChanged ();
-}
-
-void MainWindow::postDecode (bool is_new, QString const& message)
-{
-  auto decode = message.trimmed ();
-  auto parts = decode.left (21).split (' ', QString::SkipEmptyParts);
-  if (parts.size () >= 5)
-    {
-      m_messageClient->decode (is_new, QTime::fromString (parts[0], "hhmm"), parts[1].toInt ()
-                               , parts[2].toFloat (), parts[3].toUInt (), parts[4], decode.mid (21));
-    }
-}
-
-void MainWindow::networkError (QString const& e)
-{
-  if (QMessageBox::Retry == QMessageBox::warning (this, tr ("Network Error")
-                                                  , tr ("Error: %1\nUDP server %2:%3")
-                                                  .arg (e)
-                                                  .arg (m_config.udp_server_name ())
-                                                  .arg (m_config.udp_server_port ())
-                                                  , QMessageBox::Cancel | QMessageBox::Retry, QMessageBox::Cancel))
-    {
-      // retry server lookup
-      m_messageClient->set_server (m_config.udp_server_name ());
     }
 }

@@ -1,27 +1,5 @@
 cmake_minimum_required (VERSION 2.8.10 FATAL_ERROR)
 
-if (APPLE)
-  #
-  # The following variables define the portability and compatability attributes of the Mac OS X build
-  # they are choosen with care and should not be changed without good cause.
-  #
-  # Among other things these options are chosen to match the portability and compatability options of the
-  # Qt framework dylibs which can be checked as follows:
-  #
-  # otool -l <binary> | grep -A3 LC_VERSION_MIN_MACOSX
-  #
-  set (CMAKE_OSX_DEPLOYMENT_TARGET 10.9
-    CACHE STRING "Earliest version of OS X supported
-
-Earliest version we can support with Qt 5.8, C++11 & libc++ is 10.9.
-Do not override this if you intend to build an official deployable installer.")
-  set (CMAKE_OSX_SYSROOT /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.11.sdk
-    CACHE STRING "Mac OS X SDK to build with
-
-Change this to the newest SDK available that you can install on your system (10.11 preferred).
-Do not override this if you intend to build an official deployable installer.")
-endif (APPLE)
-
 project (wsjtx C CXX Fortran)
 
 #
@@ -35,15 +13,6 @@ if (POLICY CMP0043)
   cmake_policy (SET CMP0043 NEW) # ignore COMPILE_DEFINITIONS_<CONFIG>
 endif (POLICY CMP0043)
 
-if (POLICY CMP0063)
-  cmake_policy (SET CMP0063 NEW) # honour visibility properties for all library types
-endif (POLICY CMP0063)
-
-include (${PROJECT_SOURCE_DIR}/CMake/VersionCompute.cmake)
-message (STATUS "Building ${CMAKE_PROJECT_NAME}-${wsjtx_VERSION}")
-
-include (${PROJECT_SOURCE_DIR}/CMake/VersionCompute.cmake)
-message (STATUS "Building ${CMAKE_PROJECT_NAME}-${wsjtx_VERSION}")
 
 #
 # project information
@@ -57,69 +26,34 @@ set (PROJECT_MANUAL wsjtx-main-${wsjtx_VERSION}.html)
 set (PROJECT_MANUAL_DIRECTORY_URL http://www.physics.princeton.edu/pulsar/K1JT/wsjtx-doc)
 set (PROJECT_SUMMARY_DESCRIPTION "${PROJECT_NAME} - JT9 and JT65 Modes for LF, MF and HF Amateur Radio.")
 set (PROJECT_DESCRIPTION "${PROJECT_SUMMARY_DESCRIPTION}
- ${PROJECT_NAME} is a computer program designed to facilitate basic amateur
- radio communication using very weak signals. The first four letters in
- the program name stand for `(W)eak (S)ignal communication by
- K1(JT),` while the suffix `-X` indicates that ${PROJECT_NAME} started as
- an extended and experimental branch of the program
- WSJT.
- .
- ${PROJECT_NAME} Version 1.8 offers nine different protocols or modes: FT8,
- JT4, JT9, JT65, QRA64, ISCAT, MSK144, WSPR, and Echo.
- The first five are designed for making reliable QSOs under extreme
+ ${PROJECT_NAME} implements JT9, a new mode designed especially for the LF, MF,
+ and HF bands, as well as the popular mode JT65. Both modes were
+ designed for making reliable, confirmed QSOs under extreme
  weak-signal conditions. They use nearly identical message structure
- and source encoding.  JT65 and QRA64 were designed for EME
- (`moonbounce`) on the VHF/UHF bands and have also proven very
- effective for worldwide QRP communication on the HF bands.  QRA64 has
- a number of advantages over JT65, including better performance on the
- very weakest signals.  We imagine that over time it may replace JT65
- for EME use.  JT9 was originally designed for the LF, MF, and lower HF
- bands.  Its submode JT9A is 2 dB more sensitive than JT65 while using
- less than 10% of the bandwidth.  JT4 offers a wide variety of tone
- spacings and has proven highly effective for EME on microwave bands up
- to 24 GHz.  These four `slow` modes use one-minute timed sequences
- of alternating transmission and reception, so a minimal QSO takes four
- to six minutes — two or three transmissions by each station, one
- sending in odd UTC minutes and the other even.  FT8 is operationally
- similar but four times faster (15-second T/R sequences) and less
- sensitive by a few dB.  On the HF bands, world-wide QSOs are possible
- with any of these modes using power levels of a few watts (or even
- milliwatts) and compromise antennas.  On VHF bands and higher, QSOs
- are possible (by EME and other propagation types) at signal levels 10
- to 15 dB below those required for CW.
+ and source encoding. JT65 was designed for EME (“moonbounce”) on the
+ VHF/UHF bands and has also proved very effective for worldwide QRP
+ communication at HF; in contrast, JT9 is optimized for HF and lower
+ frequencies. JT9 is about 2 dB more sensitive than JT65A while using
+ less than 10% of the bandwidth. World-wide QSOs are possible with
+ power levels of a few watts and compromise antennas. A 2 kHz slice
+ of spectrum is essentially full when occupied by ten JT65 signals.
+ As many as 100 JT9 signals can fit into the same space, without
+ overlap.
  .
- ISCAT, MSK144, and optionally submodes JT9E-H are `fast`
- protocols designed to take advantage of brief signal enhancements from
- ionized meteor trails, aircraft scatter, and other types of scatter
- propagation. These modes use timed sequences of 5, 10, 15, or 30 s
- duration.  User messages are transmitted repeatedly at high rate (up
- to 250 characters per second, for MSK144) to make good use of the
- shortest meteor-trail reflections or `pings`.  ISCAT uses free-form
- messages up to 28 characters long, while MSK144 uses the same
- structured messages as the slow modes and optionally an abbreviated
- format with hashed callsigns.
- .
- WSPR (pronounced `whisper`) stands for (W)eak (S)ignal
- (P)ropagation (R)eporter.  The WSPR protocol was designed for probing
- potential propagation paths using low-power transmissions. WSPR
- messages normally carry the transmitting station’s callsign, grid
- locator, and transmitter power in dBm, and they can be decoded at
- signal-to-noise ratios as low as -28 dB in a 2500 Hz bandwidth.  WSPR
- users with internet access can automatically upload reception
- reports to a central database called wsprnet that provides a mapping
- facility, archival storage, and many other features.
- .
- Echo mode allows you to detect and measure your own station's echoes
- from the moon, even if they are far below the audible threshold.
- .
- ${PROJECT_NAME} provides spectral displays for receiver passbands as wide as
- 5 kHz, flexible rig control for nearly all modern radios used by
- amateurs, and a wide variety of special aids such as automatic Doppler
- tracking for EME QSOs and Echo testing.  The program runs equally well
- on Windows, Macintosh, and Linux systems, and installation packages
- are available for all three platforms.
- .
- Be sure to read the online ${PROJECT_NAME} User's Guide.")
+ ${PROJECT_NAME} offers a “bi-lingual“ operating mode in which you can transmit
+ and receive JT65 and JT9 signals, switching between modes
+ automatically as needed. Displayed bandwidth can be as large as 5
+ kHz. If your receiver has as upper-sideband filter at least 4 kHz
+ wide, you can have all the typical JT65 and JT9 activity on screen at
+ once, available for making QSOs with a click of the mouse. Even with
+ standard SSB-width IF filters, switching between JT65 and JT9 modes
+ is quick and convenient. Be sure to read the online ${PROJECT_NAME} User's
+ Guide.")
+set (PROJECT_KVASD_URL https://svn.code.sf.net/p/wsjt/wsjt/trunk/kvasd-binary)
+
+set (CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/CMake/Modules ${CMAKE_MODULE_PATH})
+
+include (${PROJECT_SOURCE_DIR}/CMake/VersionCompute.cmake)
 
 set (CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/CMake/Modules ${CMAKE_MODULE_PATH})
 
@@ -161,8 +95,6 @@ option (WSJT_TRACE_CAT_POLLS "Debugging option that turns on CAT diagnostics dur
 option (WSJT_HAMLIB_TRACE "Debugging option that turns on minimal Hamlib internal diagnostics.")
 option (WSJT_SOFT_KEYING "Apply a ramp to CW keying envelope to reduce transients." ON)
 option (WSJT_SKIP_MANPAGES "Skip *nix manpage generation.")
-option (WSJT_EMBED_SAMPLES "Embed sample files into WSJT-X resources." ON)
-option (WSJT_GENERATE_DOCS "Generate documentation files." ON)
 
 CMAKE_DEPENDENT_OPTION (WSJT_HAMLIB_VERBOSE_TRACE "Debugging option that turns on full Hamlib internal diagnostics." OFF WSJT_HAMLIB_TRACE OFF)
 CMAKE_DEPENDENT_OPTION (WSJT_QDEBUG_IN_RELEASE "Leave Qt debugging statements in Release configuration." OFF
@@ -186,6 +118,12 @@ endif (NOT PROJECT_ARCHITECTURE)
 message (STATUS "******************************************************")
 message (STATUS "Building for for: ${CMAKE_SYSTEM_NAME}-${PROJECT_ARCHITECTURE}")
 message (STATUS "******************************************************")
+
+#
+# decide if we are bundling kvasd (non-FOSS)
+#
+CMAKE_DEPENDENT_OPTION (WSJT_INCLUDE_KVASD "Include kvasd in the package." OFF
+  "NOT is_debug_build" ON)
 
 
 #
@@ -265,15 +203,6 @@ set (wsjt_qt_CXXSRCS
   DoubleClickableRadioButton.cpp
   )
 
-set (wsjt_qtmm_CXXSRCS
-  Audio/BWFFile.cpp
-  )
-
-set (jt9_FSRCS
-  lib/jt9.f90
-  lib/jt9a.f90
-  )
-
 set (jt9_CXXSRCS
   lib/ipcomm.cpp
   )
@@ -310,16 +239,6 @@ set (wsjtx_CXXSRCS
   wsprnet.cpp
   WSPRBandHopping.cpp
   )
-
-set (wsjt_CXXSRCS
-  lib/crc10.cpp
-  lib/crc12.cpp
-  )
-# deal with a GCC v6 UB error message
-set_source_files_properties (
-  lib/crc10.cpp
-  lib/crc12.cpp
-  PROPERTIES COMPILE_FLAGS -fpermissive)
 
 if (WIN32)
   set (wsjt_CXXSRCS
@@ -437,14 +356,7 @@ set (wsjt_FSRCS
   lib/fmtmsg.f90
   lib/foldspec9f.f90
   lib/four2a.f90
-  lib/fqso_first.f90
-  lib/freqcal.f90
-  lib/fsk4hf/fsk4hf.f90
-  lib/fsk4hf/ft8apset.f90
-  lib/fsk4hf/ft8b.f90
-  lib/fsk4hf/ft8_downsample.f90
-  lib/fsk4hf/ft8sim.f90
-  lib/gen4.f90
+  lib/fmtmsg.f90
   lib/gen65.f90
   lib/gen9.f90
   lib/geniscat.f90
@@ -601,26 +513,6 @@ set (qra_CSRCS
   lib/qra/qracodes/normrnd.c
   )
 
-set (wsjt_CSRCS
-  ${ka9q_CSRCS}
-  lib/ftrsd/ftrsd2.c
-  lib/sgran.c
-  lib/golay24_table.c
-  lib/gran.c
-  lib/igray.c
-  lib/init_random_seed.c
-  lib/ldpc32_table.c
-  lib/wsprd/nhash.c
-  lib/tab.c
-  lib/tmoonsub.c
-  lib/usleep.c
-  lib/vit213.c
-  lib/wisdom.c
-  lib/wrapkarn.c
-  ${ldpc_CSRCS}
-  ${qra_CSRCS}
-  )
-
 set (wsjt_qt_UISRCS
   wf_palette_design_dialog.ui
   )
@@ -771,17 +663,11 @@ endif (APPLE)
 
 set_source_files_properties (${WSJTX_ICON_FILE} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
-if (WSJT_QDEBUG_IN_RELEASE)
-  # context info in Qt message handler in release configuration
-  set_property (DIRECTORY APPEND PROPERTY
-    COMPILE_DEFINITIONS $<$<NOT:$<CONFIG:Debug>>:QT_MESSAGELOGCONTEXT>
-    )
-else (WSJT_QDEBUG_IN_RELEASE)
-  # disable Qt trace and warning messages from release configurations
+if (NOT WSJT_QDEBUG_IN_RELEASE)
   set_property (DIRECTORY APPEND PROPERTY
     COMPILE_DEFINITIONS $<$<NOT:$<CONFIG:Debug>>:QT_NO_DEBUG_OUTPUT;QT_NO_WARNING_OUTPUT>
     )
-endif (WSJT_QDEBUG_IN_RELEASE)
+endif (NOT WSJT_QDEBUG_IN_RELEASE)
 
 set_property (SOURCE ${all_C_and_CXXSRCS} APPEND_STRING PROPERTY COMPILE_FLAGS " -include wsjtx_config.h")
 set_property (SOURCE ${all_C_and_CXXSRCS} APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/wsjtx_config.h)
@@ -855,9 +741,33 @@ endif (NOT APPLE)
 if (WIN32)
   set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
 endif (WIN32)
-if (APPLE AND ${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang")
-  set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -stdlib=libc++")
-else ()
+if (APPLE)
+  #
+  # The following variables define the portability and compatability attributes of the Mac OS X build
+  # they are choosen with care and should not be changed without good cause. Note that they preclude
+  # doing a default build on OS X 10.7 since there is no 10.9 SDK available for Mac OS X 10.7. This doesn't
+  # preclude builds on newer versions of OS X being installed on Mac OS X 10.7, in fact it is exacty these
+  # options that ensure offcial build run on 10.7 and newer versions of Mac OS X. At some point it may
+  # be that some new version cannot be supported as well as 10.7, at that point the deployment target below
+  # must be moved on to 10.8 and we can no longer support Mac OS X 10.7.
+  #
+  # Among other things these options are chosen to match the portability and compatability options of the
+  # Qt framework dylibs which can be checked as follows:
+  #
+  # otool -l <binary> | grep -A3 LC_VERSION_MIN_MACOSX
+  #
+  set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -stdlib=libc++")
+  set (CMAKE_OSX_DEPLOYMENT_TARGET 10.7
+    CACHE STRING "Earliest version of OS X supported
+
+Earliest version we can support with C++11 & libc++ is 10.7.
+Do not override this if you intend to build an official deployable installer.")
+  set (CMAKE_OSX_SYSROOT /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX10.9.sdk
+    CACHE STRING "Mac OS X SDK to build with
+
+Change this to the newest SDK available that you can install on your system (10.9 preferred).
+Do not override this if you intend to build an official deployable installer.")
+else (APPLE)
   set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -pthread")
   set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} --std=gnu++11 -pthread")
 endif ()
@@ -883,7 +793,7 @@ if (Fortran_COMPILER_NAME MATCHES "gfortran.*")
   endif (CMAKE_OSX_SYSROOT)
 
   set (CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE} -funroll-all-loops -fno-f2c ${General_FFLAGS}")
-  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} -fbounds-check -fno-f2c ${General_FFLAGS}")
+  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} -fno-f2c ${General_FFLAGS}")
 elseif (Fortran_COMPILER_NAME MATCHES "ifort.*")
   # ifort (untested)
   set (CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE} -f77rtl ${General_FFLAGS}")
@@ -891,13 +801,13 @@ elseif (Fortran_COMPILER_NAME MATCHES "ifort.*")
 elseif (Fortran_COMPILER_NAME MATCHES "g77")
   # g77
   set (CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE} -funroll-all-loops -fno-f2c -m32 ${General_FFLAGS}")
-  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} -fbounds-check -fno-f2c -m32 ${General_FFLAGS}")
+  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} -fno-f2c -m32 ${General_FFLAGS}")
 else (Fortran_COMPILER_NAME MATCHES "gfortran.*")
   message ("CMAKE_Fortran_COMPILER full path: " ${CMAKE_Fortran_COMPILER})
   message ("Fortran compiler: " ${Fortran_COMPILER_NAME})
-  message ("No optimized Fortran compiler flags are known, we just try -O3...")
-  set (CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE} -O3 ${General_FFLAGS}")
-  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} -fbounds-check ${General_FFLAGS}")
+  message ("No optimized Fortran compiler flags are known, we just try -O2...")
+  set (CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE} -O2 ${General_FFLAGS}")
+  set (CMAKE_Fortran_FLAGS_DEBUG   "${CMAKE_Fortran_FLAGS_DEBUG} ${General_FFLAGS}")
 endif (Fortran_COMPILER_NAME MATCHES "gfortran.*")
 
 
@@ -929,13 +839,13 @@ FortranCInterface_HEADER (FC.h MACRO_NAMESPACE "FC_" SYMBOL_NAMESPACE "FC_"
 #
 # fetch latest HTML manual
 #
-#set (WSJT_MANUAL_DIRECTORY "${PROJECT_MANUAL_DIRECTORY_URL}"
-#  CACHE STRING "Can be overridden to a local URI")
-#add_custom_target (user_manual ALL
-#  ${CMAKE_COMMAND} -D URL=${WSJT_MANUAL_DIRECTORY} -D NAME=${PROJECT_MANUAL} -P ${CMAKE_SOURCE_DIR}/CMake/download_html_manual.cmake
-#  COMMENT "Downloading ${PROJECT_NAME} HTML manual"
-#  VERBATIM
-#  )
+set (WSJT_MANUAL_DIRECTORY "${PROJECT_MANUAL_DIRECTORY_URL}"
+  CACHE STRING "Can be overridden to a local URI")
+add_custom_target (user_manual ALL
+  ${CMAKE_COMMAND} -D URL=${WSJT_MANUAL_DIRECTORY} -D NAME=${PROJECT_MANUAL} -P ${CMAKE_SOURCE_DIR}/CMake/download_html_manual.cmake
+  COMMENT "Downloading ${PROJECT_NAME} HTML manual"
+  VERBATIM
+  )
 
 #
 # Setup RPATH so that built executable targets will run in both the
@@ -967,6 +877,54 @@ set (QT_NEED_RPATH FALSE)
 if (NOT "${QT_LIBRARY_DIR}" STREQUAL "/lib" AND NOT "${QT_LIBRARY_DIR}" STREQUAL "/usr/lib" AND NOT "${QT_LIBRARY_DIR}" STREQUAL "/lib64" AND NOT "${QT_LIBRARY_DIR}" STREQUAL "/usr/lib64")
   set (QT_NEED_RPATH TRUE)
 endif ()
+
+
+#
+# fftw3 single precsion library
+#
+find_package (FFTW3 COMPONENTS single REQUIRED)
+include_directories (${FFTW3_INCLUDE_DIRS})
+
+
+#
+# libhamlib setup
+#
+find_package (hamlib 3 REQUIRED)
+include_directories (${hamlib_INCLUDE_DIRS})
+if (hamlib_STATIC_LIBRARY)
+  # static link hamlib if archive library available
+  set (hamlib_LIBRARY "${hamlib_STATIC_LIBRARY}")
+  set (hamlib_LIBRARIES "${hamlib_STATIC_LIBRARIES}")
+endif ()
+find_program (RIGCTL_EXE rigctl)
+find_program (RIGCTLD_EXE rigctld)
+
+message (STATUS "hamlib_INCLUDE_DIRS: ${hamlib_INCLUDE_DIRS}")
+message (STATUS "hamlib_LIBRARY: ${hamlib_LIBRARY}")
+message (STATUS "hamlib_LIBRARIES: ${hamlib_LIBRARIES}")
+message (STATUS "hamlib_STATIC_LIBRARY: ${hamlib_STATIC_LIBRARY}")
+message (STATUS "hamlib_STATIC_LIBRARIES: ${hamlib_STATIC_LIBRARIES}")
+
+# if (WIN32)
+#   find_library (hamlib_RUNTIME NAMES hamlib hamlib-2 PATH_SUFFIXES bin)
+#   get_filename_component (_hamlib_runtime_path "${hamlib_RUNTIME}" PATH)
+#   file (GLOB hamlib_BACKENDS ${_hamlib_runtime_path}/hamlib*.dll)
+#   find_library (usb_RUNTIME NAMES usb0 PATH_SUFFIXES bin)
+# endif (WIN32)
+
+
+#
+# Qt5 setup
+#
+
+# Widgets finds its own dependencies.
+find_package (Qt5Widgets 5 REQUIRED)
+find_package (Qt5Multimedia 5 REQUIRED)
+
+if (WIN32)
+  add_definitions (-DQT_NEEDS_QTMAIN)
+  find_package (Qt5AxContainer REQUIRED)
+endif (WIN32)
 
 #
 # stuff only qmake can tell us
@@ -1006,34 +964,6 @@ if (CMAKE_HOST_UNIX)
 elseif (CMAKE_HOST_WIN32)
   add_definitions (-DWIN32)
 endif ()
-
-#
-# source navigation
-#
-set (sources
-  ${CMAKE_SOURCE_DIR}/*
-  ${CMAKE_SOURCE_DIR}/logbook/*
-  ${CMAKE_SOURCE_DIR}/lib/*
-  )
-add_custom_target (ctags COMMAND ${CTAGS} -o ${CMAKE_SOURCE_DIR}/tags -R ${sources})
-add_custom_target (etags COMMAND ${ETAGS} -o ${CMAKE_SOURCE_DIR}/TAGS -R ${sources})
-
-
-# embedded resources
-function (add_resources resources path)
-  foreach (resource_file_ ${ARGN})
-    get_filename_component (name_ ${resource_file_} NAME)
-    file (TO_NATIVE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/${resource_file_} source_)
-    file (TO_NATIVE_PATH ${path}/${name_} dest_)
-    set (resources_ "${resources_}\n    <file alias=\"${dest_}\">${source_}</file>")
-    set (${resources} ${${resources}}${resources_} PARENT_SCOPE)
-  endforeach (resource_file_ ${ARGN})
-endfunction (add_resources resources path)
-
-add_resources (wsjtx_RESOURCES "" ${TOP_LEVEL_RESOURCES})
-add_resources (wsjtx_RESOURCES /Palettes ${PALETTE_FILES})
-
-configure_file (wsjtx.qrc.in wsjtx.qrc @ONLY)
 
 
 # UI generation
@@ -1131,107 +1061,6 @@ add_executable (wsprcode lib/wsprcode/wsprcode.f90 lib/wsprcode/nhash.c
 	       wsjtx.rc)
 target_link_libraries (wsprcode wsjt_fort wsjt_cxx)
 
-add_executable (wsprd ${wsprd_CSRCS})
-target_include_directories (wsprd PRIVATE ${FFTW3_INCLUDE_DIRS})
-target_link_libraries (wsprd ${FFTW3_LIBRARIES})
-
-add_executable (wsprsim ${wsprsim_CSRCS})
-
-add_executable (jt4code lib/jt4code.f90 wsjtx.rc)
-target_link_libraries (jt4code wsjt_fort wsjt_cxx)
-
-add_executable (msk144code lib/msk144code.f90 wsjtx.rc)
-target_link_libraries (msk144code wsjt_fort wsjt_cxx)
-
-add_executable (jt65 lib/jt65.f90 lib/jt65_test.f90 wsjtx.rc)
-target_link_libraries (jt65 wsjt_fort wsjt_cxx)
-
-add_executable (ldpcsim40 lib/ldpcsim40.f90 wsjtx.rc)
-target_link_libraries (ldpcsim40 wsjt_fort wsjt_cxx)
-
-add_executable (ldpcsim120 lib/fsk4hf/ldpcsim120.f90 wsjtx.rc)
-target_link_libraries (ldpcsim120 wsjt_fort wsjt_cxx)
-
-add_executable (ldpcsim300 lib/fsk4hf/ldpcsim300.f90 wsjtx.rc)
-target_link_libraries (ldpcsim300 wsjt_fort wsjt_cxx)
-
-add_executable (ldpcsim144 lib/ldpcsim144.f90 wsjtx.rc)
-target_link_libraries (ldpcsim144 wsjt_fort wsjt_cxx)
-
-add_executable (ldpcsim168 lib/fsk4hf/ldpcsim168.f90 wsjtx.rc)
-target_link_libraries (ldpcsim168 wsjt_fort wsjt_cxx)
-
-add_executable (fsk4hf lib/fsk4hf/fsk4hf.f90 wsjtx.rc)
-target_link_libraries (fsk4hf wsjt_fort wsjt_cxx)
-
-add_executable (ft8sim lib/fsk4hf/ft8sim.f90 wsjtx.rc)
-target_link_libraries (ft8sim wsjt_fort wsjt_cxx)
-
-add_executable (wsprlfsim lib/fsk4hf/wsprlfsim.f90 wsjtx.rc)
-target_link_libraries (wsprlfsim wsjt_fort wsjt_cxx)
-
-add_executable (wspr_fsk8d lib/fsk4hf/wspr_fsk8d.f90 wsjtx.rc)
-target_link_libraries (wspr_fsk8d wsjt_fort wsjt_cxx)
-
-add_executable (wspr_fsk8_sim lib/fsk4hf/wspr_fsk8_sim.f90 wsjtx.rc)
-target_link_libraries (wspr_fsk8_sim wsjt_fort wsjt_cxx)
-
-add_executable (mskhfsim lib/fsk4hf/mskhfsim.f90 wsjtx.rc)
-target_link_libraries (mskhfsim wsjt_fort wsjt_cxx)
-
-add_executable (msk144sd lib/msk144sd.f90 wsjtx.rc)
-target_link_libraries (msk144sd wsjt_fort wsjt_cxx)
-
-add_executable (msk144sim lib/msk144sim.f90 wsjtx.rc)
-target_link_libraries (msk144sim wsjt_fort wsjt_cxx)
-
-add_executable (msk144d2 lib/msk144d2.f90 wsjtx.rc)
-target_link_libraries (msk144d2 wsjt_fort wsjt_cxx)
-
-add_executable (fmtave lib/fmtave.f90 wsjtx.rc)
-
-add_executable (fcal lib/fcal.f90 wsjtx.rc)
-
-add_executable (fmeasure lib/fmeasure.f90 wsjtx.rc)
-
-add_executable (jt9 ${jt9_FSRCS} ${jt9_CXXSRCS} wsjtx.rc)
-if (${OPENMP_FOUND} OR APPLE)
-  if (APPLE)
-    # On  Mac  we don't  have  working  OpenMP  support in  the  C/C++
-    # compilers so we  have to manually set the  correct linking flags
-    # and libraries to get OpenMP support in jt9.
-    set_target_properties (jt9
-      PROPERTIES
-      Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fortran_modules_omp
-      LINK_LIBRARIES "gomp;gcc_s.1" # assume GNU libgcc OpenMP
-      )
-    target_compile_options (jt9
-      PRIVATE
-      $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp>   # assumes GNU style Fortran compiler
-      )
-  else (APPLE)
-    if (OpenMP_C_FLAGS)
-      set_target_properties (jt9
-        PROPERTIES
-        COMPILE_FLAGS "${OpenMP_C_FLAGS}"
-        LINK_FLAGS "${OpenMP_C_FLAGS}"
-        )
-    endif ()
-    set_target_properties (jt9
-      PROPERTIES
-      Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/fortran_modules_omp
-      )
-  endif (APPLE)
-  if (WIN32)
-    # set_target_properties (jt9 PROPERTIES
-    #   LINK_FLAGS -Wl,--stack,16777216
-    #   )
-  endif ()
-  target_link_libraries (jt9 wsjt_fort_omp wsjt_cxx Qt5::Core)
-else (${OPENMP_FOUND} OR APPLE)
-  target_link_libraries (jt9 wsjt_fort wsjt_cxx Qt5::Core)
-endif (${OPENMP_FOUND} OR APPLE)
-
 # build the main application
 add_executable (wsjtx MACOSX_BUNDLE
   ${wsjtx_CXXSRCS}
@@ -1241,9 +1070,34 @@ add_executable (wsjtx MACOSX_BUNDLE
   ${wsjtx_RESOURCES_RCC}
   )
 
-if (WSJT_CREATE_WINMAIN)
-  set_target_properties (wsjtx PROPERTIES WIN32_EXECUTABLE ON)
-endif (WSJT_CREATE_WINMAIN)
+set (SYSTEM_NAME ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR})
+if (WIN32)
+  set (SYSTEM_NAME "${SYSTEM_NAME}i386")
+endif (WIN32)
+if (WSJT_INCLUDE_KVASD)
+  #
+  # fetch and validate kvasd
+  #
+  set (KVASD_BINARY contrib/kvasd${CMAKE_EXECUTABLE_SUFFIX})
+
+  add_custom_target (kvasd ALL
+    ${CMAKE_COMMAND} -D SYSTEM_NAME=${SYSTEM_NAME} -D EXECUTABLE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX} -D URL=${PROJECT_KVASD_URL} -P ${CMAKE_SOURCE_DIR}/CMake/download_kvasd.cmake
+    COMMENT "Downloading kvasd for ${SYSTEM_NAME}"
+    VERBATIM
+    )
+endif (WSJT_INCLUDE_KVASD)
+
+
+if (UNIX)
+  if (NOT WSJT_SKIP_MANPAGES)
+    add_subdirectory (manpages)
+    add_dependencies (wsjtx manpages)
+  endif (NOT WSJT_SKIP_MANPAGES)
+  if (NOT APPLE)
+    add_subdirectory (debian)
+    add_dependencies (wsjtx debian)
+  endif (NOT APPLE)
+endif (UNIX)
 
 set_target_properties (wsjtx PROPERTIES
   MACOSX_BUNDLE_INFO_STRING "${WSJTX_DESCRIPTION_SUMMARY}"
@@ -1307,53 +1161,46 @@ endif (UNIX)
 # installation
 #
 install (TARGETS wsjtx
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+  RUNTIME DESTINATION ${WSJT_BIN_DESTINATION} COMPONENT runtime
   BUNDLE DESTINATION . COMPONENT runtime
   )
 
-# install (TARGETS wsjtx_udp EXPORT udp
-#   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-#   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-#   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-#   PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/wsjtx
-#   )
-# install (TARGETS wsjtx_udp-static EXPORT udp-static
-#   DESTINATION ${CMAKE_INSTALL_LIBDIR}
-#   )
-
-# install (EXPORT udp NAMESPACE wsjtx::
-#   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wsjtx
-#   )
-# install (EXPORT udp-static NAMESPACE wsjtx::
-#   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/wsjtx
-#   )
-
-install (TARGETS udp_daemon message_aggregator
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
-  BUNDLE DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+install (TARGETS jt9 jt65code jt9code
+  RUNTIME DESTINATION ${WSJT_BIN_DESTINATION} COMPONENT runtime
+  BUNDLE DESTINATION ${WSJT_BIN_DESTINATION} COMPONENT runtime
   )
 
-install (TARGETS jt9 jt65code qra64code qra64sim jt9code jt4code
-  msk144code wsprd wspr_fsk8d fmtave fcal fmeasure
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
-  BUNDLE DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
+if (WSJT_INCLUDE_KVASD)
+  install (PROGRAMS
+    ${CMAKE_BINARY_DIR}/${KVASD_BINARY}
+    DESTINATION ${WSJT_BIN_DESTINATION} COMPONENT runtime
   )
+else (WSJT_INCLUDE_KVASD)
+  if (APPLE)
+    install (DIRECTORY contrib/Darwin/KVASD-installer.app
+      DESTINATION .
+      USE_SOURCE_PERMISSIONS
+      #COMPONENT Runtime
+      )
+  endif (APPLE)
+endif (WSJT_INCLUDE_KVASD)
 
 install (PROGRAMS
   ${RIGCTL_EXE}
-  DESTINATION ${CMAKE_INSTALL_BINDIR}
+  DESTINATION ${WSJT_BIN_DESTINATION}
   #COMPONENT runtime
   RENAME rigctl-wsjtx${CMAKE_EXECUTABLE_SUFFIX}
   )
 
 install (PROGRAMS
   ${RIGCTLD_EXE}
-  DESTINATION ${CMAKE_INSTALL_BINDIR}
+  DESTINATION ${WSJT_BIN_DESTINATION}
   #COMPONENT runtime
   RENAME rigctld-wsjtx${CMAKE_EXECUTABLE_SUFFIX}
   )
 
 install (FILES
+  ${CMAKE_BINARY_DIR}/contrib/${PROJECT_MANUAL}
   README
   COPYING
   AUTHORS
@@ -1361,13 +1208,7 @@ install (FILES
   NEWS
   INSTALL
   BUGS
-  DESTINATION ${CMAKE_INSTALL_DOCDIR}
-  #COMPONENT runtime
-  )
-
-install (FILES
-  contrib/Ephemeris/JPLEPH
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/${CMAKE_PROJECT_NAME}
+  DESTINATION ${WSJT_SHARE_DESTINATION}/${WSJT_DOC_DESTINATION}
   #COMPONENT runtime
   )
 
@@ -1477,7 +1318,6 @@ if (NOT is_debug_build)
 	${QT_PLUGINS_DIR}/platforms
 	${QT_PLUGINS_DIR}/audio
 	${QT_PLUGINS_DIR}/accessible
-	${QT_PLUGINS_DIR}/imageformats
 	DESTINATION ${WSJT_PLUGIN_DESTINATION}
 	CONFIGURATIONS Release MinSizeRel
 	#COMPONENT runtime
@@ -1524,8 +1364,6 @@ if (NOT is_debug_build)
 	DIRECTORY
 	${QT_PLUGINS_DIR}/platforms
 	${QT_PLUGINS_DIR}/accessible
-	${QT_PLUGINS_DIR}/audio
-	${QT_PLUGINS_DIR}/imageformats
 	DESTINATION ${WSJT_PLUGIN_DESTINATION}
 	CONFIGURATIONS Release MinSizeRel
 	#COMPONENT runtime
@@ -1539,7 +1377,6 @@ if (NOT is_debug_build)
       # 	DIRECTORY
       # 	${QT_PLUGINS_DIR}/platforms
       # 	${QT_PLUGINS_DIR}/accessible
-      # 	${QT_PLUGINS_DIR}/audio
       # 	DESTINATION ${WSJT_PLUGIN_DESTINATION}
       # 	CONFIGURATIONS Debug
       # 	#COMPONENT runtime
@@ -1567,15 +1404,16 @@ if (NOT is_debug_build)
     list (APPEND fixup_library_dirs ${hamlib_LIBRARY_DIRS})
 
     install (CODE "
-        get_filename_component (the_path \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${WSJT_PLUGIN_DESTINATION}\" REALPATH)
-        file (GLOB_RECURSE QTPLUGINS \"\${the_path}/*${CMAKE_SHARED_LIBRARY_SUFFIX}\")
-        set (CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/CMake/Modules ${CMAKE_MODULE_PATH})
-        include (BundleUtilities)
-        set (BU_CHMOD_BUNDLE_ITEMS ON)
-        set (gp_tool ${gp_tool})
-        # canonicalize path in install context
-        get_filename_component (the_exe ${fixup_exe} REALPATH)
-        fixup_bundle (\"\${the_exe}\" \"\${QTPLUGINS}\" \"${fixup_library_dirs}\")"
+     file (GLOB_RECURSE QTPLUGINS
+       \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${WSJT_PLUGIN_DESTINATION}/*${CMAKE_SHARED_LIBRARY_SUFFIX}\")
+     include (BundleUtilities)
+     set (BU_CHMOD_BUNDLE_ITEMS ON)
+     set (gp_tool ${gp_tool})
+     # canonicalize path in install context
+     get_filename_component (the_exe ${fixup_exe} REALPATH)
+     message (STATUS \"fixup_exe: \${the_exe}\")
+     fixup_bundle (\"\${the_exe}\" \"\${QTPLUGINS}\" \"${fixup_library_dirs}\")
+   "
       #COMPONENT runtime
       )
   endif (APPLE OR WIN32)
@@ -1625,11 +1463,11 @@ endif ()
 
 set (CPACK_DEBIAN_PACKAGE_DESCRIPTION "${PROJECT_DESCRIPTION}")
 set (CPACK_DEBIAN_PACKAGE_HOMEPAGE "${PROJECT_HOMEPAGE}")
-set (CPACK_DEBIAN_PACKAGE_DEPENDS "libgfortran3 (>=4.8.2), libqt5serialport5 (>=5.2), libqt5multimedia5-plugins (>=5.2), libqt5widgets5 (>=5.2), libusb-1.0-0, libudev1, libc6 (>=2.19)")
-set (CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set (CPACK_DEBIAN_PACKAGE_DEPENDS "libgfortran3 (>=4.8.2), libqt5multimedia5-plugins (>=5), libqt5widgets5 (>=5), libc6 (>=2.19)")
+set (CPACK_DEBIAN_PACKAGE_PACKAGE_SHLIBDEPS ON)
 
 set (CPACK_RPM_PACKAGE_ARCHITECTURE ${CMAKE_SYSTEM_PROCESSOR})
-set (CPACK_RPM_PACKAGE_REQUIRES "qt5-qtserialport >= 5.2, qt5-qtmultimedia >= 5.2, qt5-qtsvg, libusb, systemd-udev, glibc >= 2, libgfortran >= 4.8.2")
+set (CPACK_RPM_PACKAGE_REQUIRES "qt5-qtmultimedia >= 5, glibc >= 2, libgfortran >= 4.8.2")
 set (CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/share/pixmaps /usr/share/applications /usr/share/man /usr/share/man1)
 
 configure_file ("${PROJECT_SOURCE_DIR}/CMakeCPackOptions.cmake.in"
